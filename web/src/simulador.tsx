@@ -1,0 +1,348 @@
+// Simulador lúdico: aperte play e veja os neurônios (reais) de cada camada acenderem enquanto o vetor
+// do último token gira entre "Paris" e "Berlim". Escolha a técnica e compare com a passagem normal.
+import { useEffect, useMemo, useRef, useState } from 'react'
+import type { Props } from './App'
+import { useLargura } from './charts'
+import { TRADUCAO, fmtTok, pct, type Dados } from './data'
+import { Seg } from './ui'
+
+interface Condicao {
+  id: string; descricao: string
+  evento: { camada: number; tipo: 'steering' | 'ablit' | 'knockout'; texto: string; camadas?: number[] } | null
+  neuronios: number[][]; pParis: number[]; pBer: number[]; cParis: number[]; cBer: number[]; top1: string[]
+  final: { pP: number; pB: number }
+}
+interface DadosSim { neuroniosIds: number[][]; condicoes: Condicao[]; tipos: string[] }
+
+type Tecnica = 'normal' | 'steering' | 'knockout' | 'ablit'
+
+function useSim() {
+  const [s, setS] = useState<DadosSim | null>(null)
+  useEffect(() => { fetch('./data/simulador.json').then((r) => (r.ok ? r.json() : null)).then(setS).catch(() => setS(null)) }, [])
+  return s
+}
+
+const OPCOES: { v: Tecnica; titulo: string; texto: string; icone: string }[] = [
+  { v: 'normal', titulo: 'Passagem normal', texto: 'O modelo responde sozinho, sem interferência.', icone: 'M4 12h16M14 6l6 6-6 6' },
+  { v: 'steering', titulo: 'Activation steering', texto: 'Somamos um vetor “França” no prompt da Alemanha.', icone: 'M12 4v16M4 12h16' },
+  { v: 'knockout', titulo: 'Bloquear a atenção', texto: 'O último token fica proibido de ler “ França”.', icone: 'M6 6l12 12M18 6L6 18' },
+  { v: 'ablit', titulo: 'Abliteração', texto: 'Apagamos a direção “França” de todas as camadas.', icone: 'M5 12h14' },
+]
+
+export function Simulador({ d }: Pick<Props, 'd'>) {
+  const sim = useSim()
+  const [tec, setTec] = useState<Tecnica>('normal')
+  const [prompt, setPrompt] = useState<'fr' | 'de'>('fr')
+  const [stPos, setStPos] = useState<'sujeito' | 'ultimo'>('sujeito')
+  const [stCam, setStCam] = useState(12)
+  const [ko, setKo] = useState('ko_ambas')
+  const [t, setT] = useState(32)           // progresso em camadas (0..32)
+  const [rodando, setRodando] = useState(false)
+  const [vel, setVel] = useState(1)
+  const raf = useRef(0)
+
+  const id = tec === 'normal' ? prompt : tec === 'steering' ? `steer_${stPos}_${stCam}` : tec === 'knockout' ? ko : 'ablit'
+  const cond = sim?.condicoes.find((c) => c.id === id)
+  const ref = tec === 'normal' ? null : sim?.condicoes.find((c) => c.id === (tec === 'steering' ? 'de' : 'fr'))
+
+  // ao trocar de condição, recomeça a animação
+  useEffect(() => { setT(0); setRodando(true) }, [id])
+  useEffect(() => {
+    if (!rodando) return
+    const reduzido = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    if (reduzido) { setT(32); setRodando(false); return }
+    let ult = performance.now()
+    const passo = (agora: number) => {
+      const dt = (agora - ult) / 1000; ult = agora
+      setT((x) => {
+        const n = Math.min(32, x + dt * 2.6 * vel)
+        if (n >= 32) setRodando(false)
+        return n
+      })
+      raf.current = requestAnimationFrame(passo)
+    }
+    raf.current = requestAnimationFrame(passo)
+    return () => cancelAnimationFrame(raf.current)
+  }, [rodando, vel])
+
+  if (!sim || !cond) return (
+    <div className="panel p-6 mt-6"><p className="m-0 muted">Carregando o simulador…</p></div>
+  )
+  const camAtual = Math.min(31, Math.floor(t))
+  const feito = t >= 32
+
+  return (
+    <div className="mt-6 panel p-4 sm:p-6" style={{ background: 'var(--panel)' }}>
+      <h2 className="text-[22px] font-bold m-0">O que você quer ver?</h2>
+      <div className="grid gap-2 mt-3 grid-cols-2 lg:grid-cols-4" role="radiogroup" aria-label="Técnica">
+        {OPCOES.map((o) => (
+          <button key={o.v} type="button" role="radio" aria-checked={tec === o.v} onClick={() => setTec(o.v)}
+            className="text-left rounded-2xl p-3 sm:p-4 cursor-pointer border-2 transition-colors"
+            style={{ background: tec === o.v ? 'var(--bg)' : 'transparent', borderColor: tec === o.v ? 'var(--accent)' : 'var(--rule)' }}>
+            <span className="flex items-center gap-2 font-bold text-[15px]">
+              <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden><circle cx="12" cy="12" r="11" fill={tec === o.v ? 'var(--accent)' : 'var(--rule)'} /><path d={o.icone} stroke={tec === o.v ? 'var(--on-accent)' : 'var(--ink)'} strokeWidth="2.4" fill="none" strokeLinecap="round" transform="translate(3.6 3.6) scale(.7)" /></svg>
+              {o.titulo}
+            </span>
+            <span className="block text-[13px] muted mt-1 leading-snug">{o.texto}</span>
+          </button>
+        ))}
+      </div>
+
+      <div className="flex flex-wrap items-center gap-3 mt-4 min-h-[44px]">
+        {tec === 'normal' && <Seg rotulo="Prompt" valor={prompt} aoMudar={setPrompt} opcoes={[{ v: 'fr', r: 'A capital da França é…' }, { v: 'de', r: `A capital da ${d.meta.paisContraste} é…` }]} />}
+        {tec === 'steering' && (
+          <>
+            <Seg rotulo="Onde somar" valor={stPos} aoMudar={setStPos} opcoes={[{ v: 'sujeito', r: 'no token “ Alemanha”' }, { v: 'ultimo', r: 'no último token' }]} />
+            <label className="flex items-center gap-3 flex-1 min-w-[220px]">
+              <span className="text-[14px] whitespace-nowrap">na camada <b className="num">{stCam}</b></span>
+              <input id="sim-camada-steer" type="range" min={0} max={31} value={stCam} onChange={(e) => setStCam(+e.target.value)} />
+            </label>
+          </>
+        )}
+        {tec === 'knockout' && <Seg rotulo="Onde bloquear" valor={ko} aoMudar={setKo} opcoes={[{ v: 'ko_full', r: 'só atenção cheia' }, { v: 'ko_linear', r: 'só DeltaNet' }, { v: 'ko_ambas', r: 'as duas' }, { v: 'ko_ambas_16', r: 'as duas, camadas 16–27' }]} />}
+        {tec === 'ablit' && <span className="text-[14px] muted">A direção removida é a média de “França” menos a dos outros 27 países (camada {d.abl.camadaDirecao}), apagada na saída de todas as camadas.</span>}
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2 mt-4">
+        <button type="button" className="btn primario" onClick={() => { if (feito) setT(0); setRodando(!rodando || feito) }}>
+          {rodando ? '❚❚ Pausar' : feito ? '↺ Rodar de novo' : '▶ Continuar'}
+        </button>
+        <button type="button" className="btn px-3" onClick={() => { setRodando(false); setT((x) => Math.min(32, Math.floor(x) + 1)) }} aria-label="Avançar uma camada">camada +1</button>
+        <Seg rotulo="Velocidade" valor={vel} aoMudar={setVel} opcoes={[{ v: 0.5, r: 'devagar' }, { v: 1, r: 'normal' }, { v: 2.5, r: 'rápido' }]} />
+        <Status cond={cond} cam={camAtual} feito={feito} tipos={sim.tipos} rodando={rodando} d={d} />
+      </div>
+
+      <Rede sim={sim} cond={cond} t={t} d={d} />
+
+      <div className="grid gap-4 mt-4 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
+        <Bussola cond={cond} t={t} todas={sim.condicoes} d={d} />
+        <Placar cond={cond} ref_={ref ?? null} t={t} d={d} tec={tec} />
+      </div>
+    </div>
+  )
+}
+
+function Status({ cond, cam, feito, tipos, rodando, d }: { cond: Condicao; cam: number; feito: boolean; tipos: string[]; rodando: boolean; d: Dados }) {
+  const full = tipos[cam] === 'full_attention'
+  const ev = cond.evento
+  let msg: string
+  if (feito) msg = `Pronto: resposta final “${fmtTok(cond.pParis[31] >= cond.pBer[31] ? ' Paris' : ' ' + d.meta.capitalContraste)}”`
+  else if (ev?.tipo === 'steering' && ev.camada === cam) msg = `⚡ Camada ${cam}: injetando o vetor de steering!`
+  else if (ev?.tipo === 'knockout' && ev.camadas?.includes(cam)) msg = `Camada ${cam}: ${full ? 'atenção cheia' : 'DeltaNet'} bloqueada para “ França”`
+  else if (ev?.tipo === 'ablit') msg = `Camada ${cam}: calculando… e apagando a direção “França”`
+  else if (cond.id === 'fr' || cond.id === 'de') {
+    if (cam < 18) msg = `Camada ${cam}: ${full ? 'atenção cheia olhando todos os tokens' : 'DeltaNet atualizando a memória'}; o país ainda mora no token do sujeito`
+    else if (cam < 23) msg = `Camada ${cam}: copiando o país para o último token…`
+    else if (cam === 23) msg = 'Camada 23: atenção cheia traz a capital: a resposta aparece!'
+    else if (cam === 26 || cam === 29) msg = `Camada ${cam}: MLP escreve a capital no vetor`
+    else if (cam === 30) msg = 'Camada 30: MLP freia a confiança'
+    else msg = `Camada ${cam}: refinando a resposta`
+  } else msg = `Camada ${cam}: ${full ? 'atenção cheia' : 'DeltaNet'} + MLP calculando…`
+  return (
+    <div className="flex items-center gap-2 text-[14px] flex-1 min-w-[240px]" aria-live="polite">
+      <span className={`inline-block w-2.5 h-2.5 rounded-full ${rodando ? 'calc' : ''}`} style={{ background: feito ? 'var(--ctl)' : 'var(--accent)' }} />
+      <span key={msg} className="evento font-medium">{msg}</span>
+    </div>
+  )
+}
+
+// Painel de neurônios: 32 colunas × 12 neurônios reais do MLP (no último token)
+function Rede({ sim, cond, t, d }: { sim: DadosSim; cond: Condicao; t: number; d: Dados }) {
+  const [ref, W0] = useLargura<HTMLDivElement>()
+  const [hov, setHov] = useState<[number, number] | null>(null)
+  const W = Math.max(W0, 720)
+  const N = cond.neuronios[0].length
+  const H = 300, mL = 92, mR = 104, top = 46, bot = 30
+  const X = (l: number) => mL + (l / 31) * (W - mL - mR)
+  const Y = (k: number) => top + (k + 0.5) * ((H - top - bot) / N)
+  const cam = Math.min(31, Math.floor(t))
+  const frac = t - Math.floor(t)
+  const ev = cond.evento
+  const xs = Math.min(X(31), X(cam) + (t >= 32 ? 0 : frac * (X(1) - X(0))))
+  const arestas = useMemo(() => {
+    const out: [number, number, number, number, number][] = []
+    for (let l = 0; l < 31; l++) for (let k = 0; k < N; k++) for (const dk of [0, 3, -5]) {
+      const k2 = (k + dk + N) % N
+      out.push([l, X(l), Y(k), X(l + 1), Y(k2)])
+    }
+    return out
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [W, N])
+  const cor = (v: number) => (v >= 0 ? `color-mix(in oklab, var(--fr) ${Math.round(18 + Math.min(1, v) * 82)}%, var(--bg))` : `color-mix(in oklab, var(--de) ${Math.round(18 + Math.min(1, -v) * 82)}%, var(--bg))`)
+  const palpite = cond.top1[cam]
+  return (
+    <div ref={ref} className="scroll-x mt-4 rounded-2xl relative" style={{ background: 'var(--bg)' }} onMouseLeave={() => setHov(null)}>
+      {W0 > 0 && (
+        <svg width={W} height={H} role="img" aria-label={`Rede com 32 camadas; camada atual ${cam}`} style={{ display: 'block' }}>
+          <defs>
+            <linearGradient id="varre" x1="0" x2="1"><stop offset="0" stopColor="var(--accent)" stopOpacity="0" /><stop offset="1" stopColor="var(--accent)" stopOpacity="0.22" /></linearGradient>
+          </defs>
+          {/* entrada */}
+          <g>
+            <rect x={10} y={H / 2 - 30} width={66} height={60} rx="12" fill="var(--panel)" />
+            <text x={43} y={H / 2 - 8} fontSize="12" textAnchor="middle" fill="var(--muted)">entrada</text>
+            <text x={43} y={H / 2 + 12} fontSize="13" fontWeight="700" textAnchor="middle" fill="var(--ink)">“… {cond.id.startsWith('steer') || cond.id === 'de' ? d.meta.paisContraste.slice(0, 5) + '.' : 'França'} é”</text>
+          </g>
+          {/* conexões */}
+          {arestas.map(([l, x1, y1, x2, y2], i) => (
+            <line key={i} x1={x1} y1={y1} x2={x2} y2={y2} stroke={l < t - 1 ? 'var(--accent)' : 'var(--rule)'} strokeOpacity={l < t - 1 ? 0.16 : 0.5} strokeWidth="1" />
+          ))}
+          {/* frente de onda */}
+          {t < 32 && <rect x={Math.max(mL - 20, xs - 70)} y={top - 14} width={Math.min(70, xs - mL + 20)} height={H - top - bot + 22} fill="url(#varre)" rx="6" />}
+          {/* colunas */}
+          {sim.tipos.map((tp, l) => {
+            const full = tp === 'full_attention'
+            const ativo = l <= t - 0.0001 || t >= 32
+            const bloqueado = ev?.tipo === 'knockout' && ev.camadas?.includes(l)
+            return (
+              <g key={l}>
+                {full && <rect x={X(l) - 9} y={top - 10} width={18} height={H - top - bot + 18} rx="9" fill="var(--panel)" />}
+                {full && <g transform={`translate(${X(l)},${top - 22})`}><ellipse rx="7" ry="4.2" fill="none" stroke="var(--muted)" strokeWidth="1.4" /><circle r="2" fill="var(--muted)" /></g>}
+                {cond.neuronios[l].map((v, k) => (
+                  <circle key={k} className="neur" cx={X(l)} cy={Y(k)} r={ativo ? 3 + Math.min(1, Math.abs(v)) * 4.5 : 3}
+                    fill={ativo ? cor(v) : 'var(--neutral)'} stroke="var(--bg)" strokeWidth="1.5"
+                    onMouseEnter={() => setHov([l, k])} />
+                ))}
+                {bloqueado && <g transform={`translate(${X(l)},${H - bot + 12})`}><circle r="7" fill="var(--bg)" stroke="var(--muted)" /><path d="M-3,-3L3,3M3,-3L-3,3" stroke="var(--ink)" strokeWidth="1.8" /></g>}
+                {ev?.tipo === 'ablit' && ativo && <text x={X(l)} y={H - bot + 16} fontSize="11" textAnchor="middle" fill="var(--muted)">−r̂</text>}
+                {(l % 4 === 3 || l === 0) && !bloqueado && ev?.tipo !== 'ablit' && <text x={X(l)} y={H - 10} fontSize="11" textAnchor="middle" fill="var(--muted)" className="num">{l}</text>}
+              </g>
+            )
+          })}
+          {/* injeção de steering */}
+          {ev?.tipo === 'steering' && (
+            <g transform={`translate(${X(ev.camada)},${top - 24})`}>
+              {t >= ev.camada && t < ev.camada + 1.5 && <circle r="14" fill="var(--fr)" className="onda" />}
+              <circle r="11" fill={t >= ev.camada ? 'var(--fr)' : 'var(--bg)'} stroke="var(--fr)" strokeWidth="2" />
+              <text y="4.5" fontSize="14" fontWeight="800" textAnchor="middle" fill={t >= ev.camada ? 'var(--bg)' : 'var(--fr)'} className="nostroke">+v</text>
+            </g>
+          )}
+          {/* cursor da camada atual */}
+          {t < 32 && <g><circle cx={X(cam)} cy={top - 24} r="5" fill="var(--accent)" className="onda" /><circle cx={X(cam)} cy={top - 24} r="4" fill="var(--accent)" /></g>}
+          {/* saída */}
+          <g transform={`translate(${W - mR + 16},${H / 2 - 34})`}>
+            <rect width={mR - 24} height={68} rx="12" fill={t >= 32 ? 'var(--fr-soft)' : 'var(--panel)'} />
+            <text x={(mR - 24) / 2} y={20} fontSize="11" textAnchor="middle" fill="var(--muted)">{t >= 32 ? 'resposta' : 'palpite agora'}</text>
+            <text key={palpite} className="evento" x={(mR - 24) / 2} y={44} fontSize="16" fontWeight="800" textAnchor="middle" fill="var(--ink)">{fmtTok(palpite).slice(0, 8)}</text>
+            <text x={(mR - 24) / 2} y={60} fontSize="11" textAnchor="middle" fill="var(--muted)">{TRADUCAO[palpite] ? TRADUCAO[palpite].split(' (')[0].slice(0, 14) : ''}</text>
+          </g>
+        </svg>
+      )}
+      {hov && W0 > 0 && (
+        <div className="tip" style={{ left: Math.min(X(hov[0]) + 12, W - 240), top: Y(hov[1]) + 8 }}>
+          <b>Camada {hov[0]} · neurônio {sim.neuroniosIds[hov[0]][hov[1]]}</b> do MLP (de 12 288)<br />
+          ativação relativa: {cond.neuronios[hov[0]][hov[1]].toFixed(2).replace('.', ',')}<br />
+          <span className="opacity-75">coral = positiva, azul = negativa; tamanho = intensidade</span>
+        </div>
+      )}
+      <div className="flex flex-wrap gap-x-5 gap-y-1 px-3 pb-2 text-[12px] muted">
+        <span>Cada bolinha é um neurônio real do MLP no último token (12 de 12 288 por camada, os mais ativos nos prompts originais).</span>
+        <span className="inline-flex items-center gap-1"><svg width="16" height="10"><ellipse cx="8" cy="5" rx="6" ry="3.6" fill="none" stroke="var(--muted)" strokeWidth="1.4" /><circle cx="8" cy="5" r="1.6" fill="var(--muted)" /></svg>camada de atenção cheia</span>
+      </div>
+    </div>
+  )
+}
+
+// Bússola: para onde o vetor aponta, entre a direção de saída de " Paris" e a de " Ber"
+function Bussola({ cond, t, todas, d }: { cond: Condicao; t: number; todas: Condicao[]; d: Dados }) {
+  const [box, W] = useLargura<HTMLDivElement>()
+  const H = 330
+  const base = ['fr', 'de'].map((i) => todas.find((c) => c.id === i)!)
+  const vals = [...base, cond].flatMap((c) => [...c.cParis, ...c.cBer])
+  const lo = Math.min(...vals, 0) - 0.01, hi = Math.max(...vals) + 0.01
+  const ox = 10, oy = 10, SW = W - 20, SH = H - 20
+  const sx = (v: number) => ox + ((v - lo) / (hi - lo)) * SW
+  const sy = (v: number) => oy + SH - ((v - lo) / (hi - lo)) * SH
+  const n = Math.min(32, t)
+  const ponto = (c: Condicao, tt: number) => {
+    const i = Math.min(31, Math.floor(tt)), j = Math.min(31, i + 1), f = tt - Math.floor(tt)
+    return [c.cParis[i] + (c.cParis[j] - c.cParis[i]) * f, c.cBer[i] + (c.cBer[j] - c.cBer[i]) * f]
+  }
+  const rastro = (c: Condicao, ate: number) => c.cParis.slice(0, Math.floor(ate) + 1).map((p, i) => `${i ? 'L' : 'M'}${sx(p)},${sy(c.cBer[i])}`).join('')
+  const [px, py] = ponto(cond, Math.max(0, n - 0.0001))
+  const lado = px >= py
+  return (
+    <div className="rounded-2xl p-4" style={{ background: 'var(--bg)' }}>
+      <h3 className="text-[16px] font-bold m-0">Para onde o vetor está apontando</h3>
+      <p className="text-[13px] muted mt-1 mb-2">Cada ponto é o vetor do último token numa camada, medido contra a direção que a saída usa para escrever “ Paris” (→) e “{d.meta.alvos.contraste}” (↑).</p>
+      <div ref={box} style={{ height: H }} className="relative">
+        {W > 0 && (
+          <svg width={W} height={H} role="img" aria-label={`Bússola: na camada ${Math.floor(n)} o vetor aponta mais para ${lado ? 'Paris' : d.meta.capitalContraste}`} style={{ display: 'block' }}>
+            <path d={`M${sx(lo)},${sy(lo)}L${sx(hi)},${sy(lo)}L${sx(hi)},${sy(hi)}Z`} fill="var(--fr)" opacity="0.07" />
+            <path d={`M${sx(lo)},${sy(lo)}L${sx(lo)},${sy(hi)}L${sx(hi)},${sy(hi)}Z`} fill="var(--de)" opacity="0.07" />
+            <line x1={sx(lo)} y1={sy(lo)} x2={sx(hi)} y2={sy(hi)} stroke="var(--rule)" strokeDasharray="4 4" />
+            <line x1={sx(0)} x2={sx(0)} y1={sy(lo)} y2={sy(hi)} stroke="var(--grid)" />
+            <line x1={sx(lo)} x2={sx(hi)} y1={sy(0)} y2={sy(0)} stroke="var(--grid)" />
+            <text x={sx(hi) - 4} y={sy(lo) - 8} fontSize="13" fontWeight="700" textAnchor="end" fill="var(--ink)">lado Paris →</text>
+            <text x={sx(lo) + 6} y={sy(hi) + 16} fontSize="13" fontWeight="700" fill="var(--ink)">↑ lado {d.meta.capitalContraste}</text>
+            {/* referências */}
+            {base.map((c) => <path key={c.id} d={rastro(c, 31)} fill="none" stroke={c.id === 'fr' ? 'var(--fr)' : 'var(--de)'} strokeWidth="1.5" strokeDasharray="3 4" opacity="0.55" />)}
+            {/* rastro atual */}
+            <path d={rastro(cond, n)} fill="none" stroke="var(--accent)" strokeWidth="2" strokeLinejoin="round" />
+            {cond.cParis.slice(0, Math.floor(n) + 1).map((p, i) => (
+              <circle key={i} cx={sx(p)} cy={sy(cond.cBer[i])} r={i % 4 === 3 ? 3.5 : 2.2} fill="var(--accent)" stroke="var(--bg)" strokeWidth="1" />
+            ))}
+            {/* seta */}
+            <line x1={sx(0)} y1={sy(0)} x2={sx(px)} y2={sy(py)} stroke={lado ? 'var(--fr)' : 'var(--de)'} strokeWidth="3" strokeLinecap="round" />
+            <circle cx={sx(px)} cy={sy(py)} r="8" fill={lado ? 'var(--fr)' : 'var(--de)'} stroke="var(--bg)" strokeWidth="2.5" />
+            <text x={sx(px) + 12} y={sy(py) - 8} fontSize="12" fontWeight="700" fill="var(--ink)">camada {Math.min(31, Math.floor(n))}</text>
+          </svg>
+        )}
+      </div>
+      <div className="flex flex-wrap gap-x-4 gap-y-1 text-[12px] muted">
+        <span className="inline-flex items-center gap-1.5"><svg width="18" height="8"><line x1="1" y1="4" x2="17" y2="4" stroke="var(--accent)" strokeWidth="2.5" /></svg>esta simulação</span>
+        <span className="inline-flex items-center gap-1.5"><svg width="18" height="8"><line x1="1" y1="4" x2="17" y2="4" stroke="var(--fr)" strokeWidth="2" strokeDasharray="3 3" /></svg>França normal</span>
+        <span className="inline-flex items-center gap-1.5"><svg width="18" height="8"><line x1="1" y1="4" x2="17" y2="4" stroke="var(--de)" strokeWidth="2" strokeDasharray="3 3" /></svg>{d.meta.paisContraste} normal</span>
+      </div>
+    </div>
+  )
+}
+
+function Placar({ cond, ref_, t, d, tec }: { cond: Condicao; ref_: Condicao | null; t: number; d: Dados; tec: Tecnica }) {
+  const [box, W] = useLargura<HTMLDivElement>()
+  const cam = Math.min(31, Math.floor(t))
+  const pP = cond.pParis[cam], pB = cond.pBer[cam]
+  const H = 150, mL = 36, mR = 12
+  const X = (l: number) => mL + (l / 31) * (W - mL - mR)
+  const Y = (p: number) => 10 + (1 - p) * (H - 34)
+  const linha = (vals: number[], ate: number) => vals.slice(0, ate + 1).map((v, i) => `${i ? 'L' : 'M'}${X(i)},${Y(v)}`).join('')
+  const palpite = cond.top1[cam]
+  return (
+    <div className="rounded-2xl p-4 grid gap-3 content-start" style={{ background: 'var(--bg)' }}>
+      <h3 className="text-[16px] font-bold m-0">Placar: o que o modelo diria agora</h3>
+      <div className="flex items-end gap-4 flex-wrap">
+        <div>
+          <div className="text-[12px] muted">palpite na camada {cam} (logit lens)</div>
+          <div key={palpite} className="evento display text-[34px]">{fmtTok(palpite)}</div>
+          {TRADUCAO[palpite] && <div className="text-[12px] muted">{TRADUCAO[palpite]}</div>}
+        </div>
+      </div>
+      {[{ r: '“ Paris”', v: pP, c: 'var(--fr)' }, { r: `“ ${d.meta.capitalContraste}”`, v: pB, c: 'var(--de)' }].map((b) => (
+        <div key={b.r} className="grid grid-cols-[5.5em_minmax(0,1fr)_3.6em] items-center gap-2">
+          <span className="text-[14px] font-semibold">{b.r}</span>
+          <div className="h-4 rounded-full" style={{ background: 'var(--panel)' }}>
+            <div className="h-4 rounded-full" style={{ width: `${Math.max(1, b.v * 100)}%`, background: b.c, transition: 'width .3s ease' }} />
+          </div>
+          <span className="text-[13px] num text-right">{pct(b.v, 0)}</span>
+        </div>
+      ))}
+      <div ref={box} style={{ height: H }}>
+        {W > 0 && (
+          <svg width={W} height={H} role="img" aria-label="Probabilidade de Paris ao longo das camadas" style={{ display: 'block' }}>
+            {[0, 0.5, 1].map((v) => <g key={v}><line x1={mL} x2={W - mR} y1={Y(v)} y2={Y(v)} stroke="var(--grid)" /><text x={mL - 6} y={Y(v) + 4} fontSize="11" textAnchor="end" fill="var(--muted)">{pct(v, 0)}</text></g>)}
+            {ref_ && <path d={linha(ref_.pParis, 31)} fill="none" stroke="var(--fr)" strokeWidth="1.5" strokeDasharray="3 4" opacity="0.6" />}
+            <path d={linha(cond.pParis, cam)} fill="none" stroke="var(--fr)" strokeWidth="2.5" strokeLinejoin="round" />
+            <path d={linha(cond.pBer, cam)} fill="none" stroke="var(--de)" strokeWidth="2.5" strokeLinejoin="round" />
+            <circle cx={X(cam)} cy={Y(pP)} r="4.5" fill="var(--fr)" stroke="var(--bg)" strokeWidth="2" />
+            {[0, 8, 16, 24, 31].map((l) => <text key={l} x={X(l)} y={H - 6} fontSize="11" textAnchor="middle" fill="var(--muted)">{l}</text>)}
+          </svg>
+        )}
+      </div>
+      <p className="text-[12px] muted m-0">
+        {tec === 'normal' ? 'Linhas: p(Paris) e p(Berlim) pela leitura do logit lens em cada camada.'
+          : `Tracejado: p(Paris) no prompt ${tec === 'steering' ? `da ${d.meta.paisContraste}` : 'da França'} sem intervenção, para comparar.`}
+        {t >= 32 && <> Resposta final: <b>{pct(cond.final.pP)}</b> Paris, <b>{pct(cond.final.pB)}</b> {d.meta.capitalContraste}.</>}
+      </p>
+    </div>
+  )
+}
