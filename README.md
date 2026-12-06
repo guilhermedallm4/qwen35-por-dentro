@@ -1,5 +1,7 @@
 # Qwen3.5 por dentro
 
+**Site:** https://guilhermedallm4.github.io/qwen35-por-dentro/
+
 Site interativo que mostra, com medições reais do **Qwen/Qwen3.5-9B**, como o modelo vai de
 “A capital da França é” até “ Paris”, camada a camada. Ele junta técnicas de **leitura**
 (logit lens, PCA/cosseno, sondas lineares, SAEs) e de **intervenção** (activation patching,
