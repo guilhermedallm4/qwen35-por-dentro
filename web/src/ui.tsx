@@ -1,6 +1,23 @@
 import katex from 'katex'
-import { useMemo, type ReactNode } from 'react'
+import { Component, useMemo, type ReactNode } from 'react'
 import { TRADUCAO, fmtTok } from './data'
+
+// Barreira de erro: se uma seção falhar, só ela mostra um aviso; o resto da página continua
+export class Protegido extends Component<{ nome: string; children: ReactNode }, { erro: string | null }> {
+  state = { erro: null as string | null }
+  static getDerivedStateFromError(e: unknown) { return { erro: e instanceof Error ? e.message : String(e) } }
+  componentDidCatch(e: unknown) { console.error('Falha na seção', this.props.nome, e) }
+  render() {
+    if (!this.state.erro) return this.props.children
+    return (
+      <div className="band"><div className="wrap panel p-5">
+        <p className="m-0 font-semibold">Esta parte ({this.props.nome}) não pôde ser desenhada.</p>
+        <p className="m-0 mt-1 text-[14px] muted">{this.state.erro}</p>
+        <button className="btn mt-3 px-4" type="button" onClick={() => this.setState({ erro: null })}>Tentar de novo</button>
+      </div></div>
+    )
+  }
+}
 
 export function Secao({ id, numero, titulo, pergunta, children, faixa = false }: {
   id: string; numero: string; titulo: string; pergunta: string; children: ReactNode; faixa?: boolean

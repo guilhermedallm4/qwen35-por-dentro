@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useDados, pct, type Dados } from './data'
 import { Simulador } from './simulador'
-import { Formula, Numero, Token } from './ui'
+import { Formula, Numero, Protegido, Token } from './ui'
 import { SecaoLente, SecaoGeometria, SecaoSondas } from './secoesLeitura'
 import { SecaoSAE } from './secaoSAE'
 import { SecaoCircuito } from './secaoCircuito'
@@ -28,8 +28,31 @@ export default function App() {
       if (e.key === 'ArrowLeft') setCamadaRaw((c) => Math.max(0, c - 1))
     }
     window.addEventListener('keydown', k)
-    return () => window.removeEventListener('keydown', k)
+    // links internos (#secao): rolar até a seção sem navegar. Em iframes/sandbox ou com <base> injetada,
+    // um href="#x" pode virar navegação para outro documento e deixar a tela em branco.
+    const clique = (e: MouseEvent) => {
+      if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
+      const a = (e.target as HTMLElement).closest?.('a[href^="#"]') as HTMLAnchorElement | null
+      if (!a) return
+      const id = decodeURIComponent(a.getAttribute('href')!.slice(1))
+      const alvo = id ? document.getElementById(id) : null
+      if (!alvo) return
+      e.preventDefault()
+      const suave = !window.matchMedia('(prefers-reduced-motion: reduce)').matches
+      alvo.scrollIntoView({ behavior: suave ? 'smooth' : 'auto', block: 'start' })
+      try { history.replaceState(history.state, '', location.pathname + location.search + '#' + id) } catch { /* sandbox sem acesso ao histórico */ }
+    }
+    document.addEventListener('click', clique)
+    return () => { window.removeEventListener('keydown', k); document.removeEventListener('click', clique) }
   }, [])
+
+  // ao abrir com #secao na URL, a seção só existe depois que os dados chegam: rolar então
+  const carregou = !!dados
+  useEffect(() => {
+    if (!carregou) return
+    const id = decodeURIComponent(location.hash.slice(1))
+    if (id) requestAnimationFrame(() => document.getElementById(id)?.scrollIntoView({ block: 'start' }))
+  }, [carregou])
 
   if (erro) return <p className="band">Não foi possível carregar os dados: {erro}</p>
   if (!dados) return (
@@ -43,17 +66,17 @@ export default function App() {
     <>
       <Barra {...p} />
       <main>
-        <Heroi {...p} />
-        <Primer {...p} />
-        <SecaoLente {...p} />
-        <SecaoGeometria {...p} />
-        <SecaoSondas {...p} />
-        <SecaoSAE {...p} />
-        <SecaoCircuito {...p} />
-        <SecaoSteering {...p} />
-        <SecaoAtencao {...p} />
-        <SecaoAbliteracao {...p} />
-        <SecaoMetodo {...p} />
+        <Protegido nome="início"><Heroi {...p} /></Protegido>
+        <Protegido nome="fluxo residual"><Primer {...p} /></Protegido>
+        <Protegido nome="logit lens"><SecaoLente {...p} /></Protegido>
+        <Protegido nome="direção"><SecaoGeometria {...p} /></Protegido>
+        <Protegido nome="sondas"><SecaoSondas {...p} /></Protegido>
+        <Protegido nome="SAEs"><SecaoSAE {...p} /></Protegido>
+        <Protegido nome="circuito"><SecaoCircuito {...p} /></Protegido>
+        <Protegido nome="steering"><SecaoSteering {...p} /></Protegido>
+        <Protegido nome="atenção"><SecaoAtencao {...p} /></Protegido>
+        <Protegido nome="abliteração"><SecaoAbliteracao {...p} /></Protegido>
+        <Protegido nome="fórmulas"><SecaoMetodo {...p} /></Protegido>
       </main>
       <footer className="band" style={{ background: 'var(--panel)', color: 'var(--muted)' }}>
         <div className="wrap grid gap-2 text-[14px] md:grid-cols-2">
