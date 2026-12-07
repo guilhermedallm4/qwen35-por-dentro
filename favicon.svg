@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="45 46 421 421">
+  <!-- Logo do Hub de Inovação em Inteligência Artificial (H2IA/UFPel), como no HubParser.
+       Roxo no tema claro; lilás claro no tema escuro, para contrastar com a aba escura. -->
+  <style>
+    path { fill: #6b0be8; }
+    @media (prefers-color-scheme: dark) { path { fill: #b794ff; } }
+  </style>
+  <path d="M164 100H124A63 90 0 0 0 61 190V204H164Z" />
+  <path d="M164 221H61V321A63 90 0 0 0 124 412H164Z" />
+  <path d="M182 100H317L450 412H347L285 265V412H182Z" />
+</svg>
