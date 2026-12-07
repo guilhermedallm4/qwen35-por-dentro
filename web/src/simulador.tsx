@@ -4,8 +4,8 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Props } from './App'
 import { useLargura } from './charts'
 import { TRADUCAO, fmtTok, pct, type Dados } from './data'
-import { Seg } from './ui'
-import { BotaoInfo, ExplicacaoTecnica, ExplicacaoTopico, Modal, NOMES_TECNICA, TOPICOS, type NeuronioSel, type Tecnica, type Topico } from './explicacoes'
+import { Seg, Token } from './ui'
+import { BotaoInfo, ExplicacaoTecnica, ExplicacaoTopico, Modal, NOMES_TECNICA, TOPICOS, type Contexto, type NeuronioSel, type Tecnica, type Topico } from './explicacoes'
 
 interface Condicao {
   id: string; descricao: string
@@ -100,8 +100,34 @@ export function Simulador({ d }: Pick<Props, 'd'>) {
   )
   const camAtual = Math.max(0, Math.min(31, Math.floor(t)))
   const feito = t >= 32
+  const m = d.meta
+
+  // qual prompt está rodando (o steering parte da Alemanha; bloqueio e abliteração, da França) e o que ele respondeu
+  const pais: 'fr' | 'de' = tec === 'normal' ? prompt : tec === 'steering' ? 'de' : 'fr'
+  const nomePais = pais === 'fr' ? 'França' : m.paisContraste
+  const capital = pais === 'fr' ? 'Paris' : m.capitalContraste
+  const resposta = cond.top1[31].trim() === m.alvos.contraste.trim() ? ' ' + m.capitalContraste : cond.top1[31]
+  let camResposta = 31
+  while (camResposta > 0 && cond.top1[camResposta - 1] === cond.top1[31]) camResposta--
+  const ctx: Contexto = { pais, nomePais, capital, pFinal: pais === 'fr' ? cond.final.pP : cond.final.pB, camResposta, resposta }
+  const tokens = pais === 'fr' ? m.tokensFR : m.tokensDE
+  const titulo =
+    tec === 'normal' ? <>Como o Qwen3.5-9B vai de “{nomePais}” até “{capital}”</>
+    : tec === 'steering' ? <>Somando um vetor “França” no prompt da {m.paisContraste}: a resposta vira “Paris”?</>
+    : tec === 'knockout' ? <>Sem poder ler “França”, o modelo ainda chega a “Paris”?</>
+    : <>Sem a direção “França”, o modelo ainda chega a “Paris”?</>
 
   return (
+    <>
+    <header className="flex flex-wrap items-center gap-x-6 gap-y-1.5 flex-none px-1">
+      <h1 className="display text-[clamp(22px,2.1vw,30px)] m-0">{titulo}</h1>
+      <div className="tokens-pequenos flex flex-wrap gap-1 items-center" aria-label="Prompt desta simulação">
+        {tokens.map((tk, i) => <Token key={i} t={tk} tipo={i >= m.iniSujeito && i <= m.posSujeito ? 'fr' : i === tokens.length - 1 ? 'last' : undefined} />)}
+        <span className="mx-1 muted">→</span>
+        <span key={feito ? resposta : 'calc'} className={`tok fr evento ${feito ? '' : 'calc'}`} style={{ fontWeight: 700 }}
+          title={feito ? 'resposta do modelo' : 'calculando…'}>{feito ? fmtTok(resposta) : '?'}</span>
+      </div>
+    </header>
     <div className="sim-grid panel p-3">
       <aside className="lado flex flex-col gap-3 min-h-0 p-1">
         <div>
@@ -165,7 +191,7 @@ export function Simulador({ d }: Pick<Props, 'd'>) {
       </div>
 
       <Modal aberto={infoTec !== null} subtitulo="Técnica" titulo={infoTec ? NOMES_TECNICA[infoTec] : ''} aoFechar={() => setInfoTec(null)}>
-        {infoTec && <ExplicacaoTecnica tec={infoTec} d={d} />}
+        {infoTec && <ExplicacaoTecnica tec={infoTec} d={d} ctx={ctx} />}
         {infoTec && infoTec !== tec && (
           <button type="button" className="btn primario mt-5" onClick={() => { setTec(infoTec); setInfoTec(null) }}>Ver {NOMES_TECNICA[infoTec].toLowerCase()} na rede</button>
         )}
@@ -178,10 +204,11 @@ export function Simulador({ d }: Pick<Props, 'd'>) {
                 className="topico">{x.r}</button>
             ))}
           </nav>
-          <div>{topico && <ExplicacaoTopico topico={topico} d={d} neuronio={topico === 'neuronio' ? neur : null} />}</div>
+          <div>{topico && <ExplicacaoTopico topico={topico} d={d} neuronio={topico === 'neuronio' ? neur : null} ctx={ctx} />}</div>
         </div>
       </Modal>
     </div>
+    </>
   )
 }
 

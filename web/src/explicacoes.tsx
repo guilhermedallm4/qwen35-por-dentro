@@ -48,6 +48,12 @@ function Bloco({ titulo, children }: { titulo: string; children: ReactNode }) {
   )
 }
 
+// Contexto da simulação atual: qual prompt está rodando e o que ele respondeu (para os textos acompanharem a escolha)
+export interface Contexto {
+  pais: 'fr' | 'de'; nomePais: string; capital: string
+  pFinal: number; camResposta: number; resposta: string
+}
+
 // ---------------- técnicas ----------------
 export type Tecnica = 'normal' | 'steering' | 'knockout' | 'ablit'
 
@@ -55,8 +61,9 @@ export const NOMES_TECNICA: Record<Tecnica, string> = {
   normal: 'Passagem normal', steering: 'Activation steering', knockout: 'Bloquear a atenção', ablit: 'Abliteração',
 }
 
-export function ExplicacaoTecnica({ tec, d }: { tec: Tecnica; d: Dados }) {
+export function ExplicacaoTecnica({ tec, d, ctx }: { tec: Tecnica; d: Dados; ctx: Contexto }) {
   const m = d.meta
+  const outro = ctx.pais === 'fr' ? m.paisContraste : 'França'
   if (tec === 'normal') return (
     <>
       <Bloco titulo="O que é">
@@ -68,9 +75,9 @@ export function ExplicacaoTecnica({ tec, d }: { tec: Tecnica; d: Dados }) {
       </Bloco>
       <Bloco titulo="O que observar">
         <ul className="m-0 pl-5 grid gap-1 list-disc">
-          <li>Até a camada ~17 o palpite não tem nada a ver com capitais: o país ainda está no token “ França”.</li>
-          <li>Entre 18 e 25 a informação é copiada para o último token; na <b>camada 23</b> “ Paris” vira o palpite.</li>
-          <li>No fim, p(“ Paris”) = <b>{pct(m.pParisFR)}</b>. Troque para “{m.paisContraste}” e veja a bússola ir para o outro lado.</li>
+          <li>Nas primeiras camadas o palpite não tem nada a ver com capitais: o país ainda está no token “ {ctx.nomePais}”.</li>
+          <li>Depois a informação é copiada para o último token; a partir da <b>camada {ctx.camResposta}</b> “ {ctx.capital}” passa a ser o palpite.</li>
+          <li>No fim, p(“ {ctx.capital}”) = <b>{pct(ctx.pFinal)}</b>. Troque para “{outro}” e veja a bússola ir para o outro lado.</li>
         </ul>
       </Bloco>
     </>
@@ -148,7 +155,7 @@ export const TOPICOS: { v: Topico; r: string }[] = [
 
 export interface NeuronioSel { camada: number; id: number; valor: number }
 
-export function ExplicacaoTopico({ topico, d, neuronio }: { topico: Topico; d: Dados; neuronio?: NeuronioSel | null }) {
+export function ExplicacaoTopico({ topico, d, neuronio, ctx }: { topico: Topico; d: Dados; neuronio?: NeuronioSel | null; ctx: Contexto }) {
   const m = d.meta
   switch (topico) {
     case 'rede': return (
@@ -168,11 +175,11 @@ export function ExplicacaoTopico({ topico, d, neuronio }: { topico: Topico; d: D
     case 'entrada': return (
       <>
         <Bloco titulo="Do texto aos números">
-          <p className="m-0">O prompt é cortado em <b>tokens</b> (pedaços de palavra). O prompt completo é: <span className="font-mono text-[13px]">“A capital da Itália é Roma. A capital da Espanha é Madri. A capital da França é”</span>. Os dois primeiros exemplos mostram ao modelo o formato da resposta.</p>
+          <p className="m-0">O prompt é cortado em <b>tokens</b> (pedaços de palavra). O prompt desta simulação é: <span className="font-mono text-[13px]">“A capital da Itália é Roma. A capital da Espanha é Madri. A capital da {ctx.nomePais} é”</span>. Os dois primeiros exemplos mostram ao modelo o formato da resposta.</p>
           <p className="m-0">Cada token vira um vetor de <b>{m.dModel.toLocaleString('pt-BR')} números</b> (o <i>embedding</i>). É esse vetor que atravessa as camadas.</p>
         </Bloco>
         <Bloco titulo="Por que só o último token">
-          <p className="m-0">Existe um vetor para cada token, mas a próxima palavra é prevista apenas a partir do vetor do <b>último token</b> (“ é”). Por isso a rede mostra esse vetor. Para responder “Paris”, a informação “França”, que nasce no token do país, precisa chegar até ele.</p>
+          <p className="m-0">Existe um vetor para cada token, mas a próxima palavra é prevista apenas a partir do vetor do <b>último token</b> (“ é”). Por isso a rede mostra esse vetor. Para responder “{ctx.capital}”, a informação “{ctx.nomePais}”, que nasce no token do país, precisa chegar até ele.</p>
         </Bloco>
       </>
     )
@@ -234,7 +241,7 @@ export function ExplicacaoTopico({ topico, d, neuronio }: { topico: Topico; d: D
           <p className="m-0">Nas primeiras camadas o palpite parece aleatório (às vezes em chinês ou russo): o vetor ainda não está numa forma que a saída entenda.</p>
         </Bloco>
         <Bloco titulo="Resposta final">
-          <p className="m-0">Quando a animação termina, a caixa mostra a <b>resposta</b>: o token mais provável depois da última camada, ou seja, o que o modelo realmente escreveria. No prompt da França ele dá {pct(m.pParisFR)} de chance a “ Paris”.</p>
+          <p className="m-0">Quando a animação termina, a caixa mostra a <b>resposta</b>: o token mais provável depois da última camada, ou seja, o que o modelo realmente escreveria. Nesta simulação (prompt da {ctx.nomePais}) a resposta é “{ctx.resposta.trim()}”{ctx.resposta.trim() === ctx.capital ? <>, com {pct(ctx.pFinal)} de chance</> : null}.</p>
         </Bloco>
       </>
     )
