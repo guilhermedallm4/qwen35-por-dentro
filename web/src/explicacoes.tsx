@@ -50,8 +50,12 @@ function Bloco({ titulo, children }: { titulo: string; children: ReactNode }) {
 
 // Contexto da simulação atual: qual prompt está rodando e o que ele respondeu (para os textos acompanharem a escolha)
 export interface Contexto {
-  pais: 'fr' | 'de'; nomePais: string; capital: string
+  pais: 'fr' | 'de'; nomePais: string; capital: string; outro: string; capOutro: string
   pFinal: number; camResposta: number; resposta: string
+  // medidas do sentido escolhido (vêm das condições do simulador)
+  steerSujAte: number | null; steerUltDesde: number | null
+  koFull: number | null; koLinear: number | null; ko16: string | null
+  ablitAntes: number | null; ablitDepois: number | null; pBase: number
 }
 
 // ---------------- técnicas ----------------
@@ -88,14 +92,15 @@ export function ExplicacaoTecnica({ tec, d, ctx }: { tec: Tecnica; d: Dados; ctx
         <p className="m-0">Activation steering é <b>empurrar</b> o modelo somando um vetor ao fluxo residual numa camada. Se o vetor carrega um conceito, o modelo passa a agir como se o conceito estivesse no prompt.</p>
       </Bloco>
       <Bloco titulo="Como fazemos aqui">
-        <p className="m-0">Rodamos o prompt da {m.paisContraste} (resposta “{m.capitalContraste}”) e, numa única camada, somamos a diferença entre o vetor do prompt da França e o da {m.paisContraste}. Você escolhe a camada e a posição: o token do país ou o último token.</p>
-        <Formula tex={String.raw`h_t^{(l)} \leftarrow h_t^{(l)} + \alpha\,\big(h_{t,\text{França}}^{(l)} - h_{t,\text{${m.paisContraste}}}^{(l)}\big)`} />
+        <p className="m-0">Rodamos o prompt da {ctx.nomePais} (resposta “{ctx.capital}”) e, numa única camada, somamos a diferença entre o vetor do prompt da {ctx.outro} e o da {ctx.nomePais}, na mesma posição. Você escolhe a camada e a posição: o token do país ou o último token.</p>
+        <Formula tex={String.raw`h_t^{(l)} \leftarrow h_t^{(l)} + \alpha\,\big(h_{t,\text{${ctx.outro}}}^{(l)} - h_{t,\text{${ctx.nomePais}}}^{(l)}\big)`} />
+        <p className="m-0 text-[14px] muted">Aqui α = 1: o vetor daquele token passa a ser exatamente o que ele teria no prompt da {ctx.outro}, só naquela camada; o resto do cálculo segue sozinho.</p>
       </Bloco>
       <Bloco titulo="O que observar">
         <ul className="m-0 pl-5 grid gap-1 list-disc">
-          <li>Somado no <b>token do país</b>, funciona até a camada 19: depois disso o último token já copiou o país, e mexer ali chega tarde.</li>
-          <li>Somado no <b>último token</b>, só funciona a partir da camada 20, quando ele passa a carregar a resposta.</li>
-          <li>Arraste o controle de camada e veja a resposta virar “ Paris” ou continuar “ {m.capitalContraste}”.</li>
+          <li>Somado no <b>token do país</b>, {ctx.steerSujAte !== null ? <>funciona até a camada {ctx.steerSujAte}</> : 'não chega a mudar a resposta'}: depois disso o último token já copiou o país, e mexer ali chega tarde.</li>
+          <li>Somado no <b>último token</b>, {ctx.steerUltDesde !== null ? <>só funciona a partir da camada {ctx.steerUltDesde}</> : 'não chega a mudar a resposta'}, quando ele passa a carregar a resposta.</li>
+          <li>Arraste o controle de camada e veja a resposta virar “ {ctx.capOutro}” ou continuar “ {ctx.capital}”.</li>
         </ul>
       </Bloco>
     </>
@@ -106,14 +111,14 @@ export function ExplicacaoTecnica({ tec, d, ctx }: { tec: Tecnica; d: Dados; ctx
         <p className="m-0">Em vez de mexer no vetor, mexemos em <b>para onde o modelo olha</b> (attention steering). No caso extremo, o knockout, um token é proibido de ler outro. Se a resposta muda, aquela leitura era necessária.</p>
       </Bloco>
       <Bloco titulo="Como fazemos aqui">
-        <p className="m-0">O último token é impedido de ler “ França”. Nas 8 camadas de atenção cheia, zeramos esse peso de atenção e renormalizamos. Nas 24 camadas Gated DeltaNet, que não têm pesos por token, o token “ França” deixa de escrever na memória recorrente.</p>
+        <p className="m-0">O último token é impedido de ler “ {ctx.nomePais}”. Nas 8 camadas de atenção cheia, zeramos esse peso de atenção e renormalizamos. Nas 24 camadas Gated DeltaNet, que não têm pesos por token, o token “ {ctx.nomePais}” deixa de escrever na memória recorrente.</p>
         <Formula tex={String.raw`\tilde a_{ij} = \frac{a_{ij}\, s^{[j \in S]}}{\sum_k a_{ik}\, s^{[k \in S]}}, \qquad s = 0 \;\Rightarrow\; \text{knockout}`} />
       </Bloco>
       <Bloco titulo="O que observar">
         <ul className="m-0 pl-5 grid gap-1 list-disc">
-          <li>Bloquear <b>só a atenção cheia</b> quase não muda nada (Paris fica em ~92%).</li>
-          <li>Bloquear <b>só a DeltaNet</b> derruba Paris para ~21%: a cópia passa principalmente por ela.</li>
-          <li>Bloquear as duas vias <b>só nas camadas 16–27</b> faz o modelo responder outra capital.</li>
+          {ctx.koFull !== null && <li>Bloquear <b>só a atenção cheia</b>: {ctx.capital} fica em {pct(ctx.koFull, 0)} (era {pct(ctx.pBase, 0)}).</li>}
+          {ctx.koLinear !== null && <li>Bloquear <b>só a DeltaNet</b>: {ctx.capital} vai para {pct(ctx.koLinear, 0)}. {ctx.koLinear < ctx.koFull! ? 'A cópia passa principalmente por ela.' : ''}</li>}
+          {ctx.ko16 && <li>Bloquear as duas vias <b>só nas camadas 16–27</b>: o modelo responde “{ctx.ko16.trim()}”.</li>}
         </ul>
       </Bloco>
     </>
@@ -121,17 +126,19 @@ export function ExplicacaoTecnica({ tec, d, ctx }: { tec: Tecnica; d: Dados; ctx
   return (
     <>
       <Bloco titulo="O que é">
-        <p className="m-0">Abliteração encontra a <b>direção</b> que representa um conceito e a <b>remove</b> do fluxo residual em todas as camadas. Ficou conhecida por remover a “direção de recusa” de modelos de chat; aqui removemos a direção “França”.</p>
+        <p className="m-0">Abliteração encontra a <b>direção</b> que representa um conceito e a <b>remove</b> do fluxo residual em todas as camadas. Ficou conhecida por remover a “direção de recusa” de modelos de chat; aqui removemos a direção “{ctx.nomePais}”.</p>
       </Bloco>
       <Bloco titulo="Como fazemos aqui">
-        <p className="m-0">A direção é a média dos vetores de frases sobre a França menos a média das frases sobre os outros 27 países (camada {d.abl.camadaDirecao}). Depois, em cada camada, tiramos do vetor a parte que aponta nessa direção.</p>
-        <Formula tex={String.raw`\hat r = \frac{\mu_{\text{França}} - \mu_{\text{outros}}}{\lVert \mu_{\text{França}} - \mu_{\text{outros}} \rVert}, \qquad h \leftarrow h - (h\cdot\hat r)\,\hat r`} />
+        <p className="m-0">A direção é a média dos vetores de frases sobre a {ctx.nomePais} menos a média das frases sobre os outros 27 países (camada {d.abl.camadaDirecao}). Depois, em cada camada, tiramos do vetor a parte que aponta nessa direção.</p>
+        <Formula tex={String.raw`\hat r = \frac{\mu_{\text{${ctx.nomePais}}} - \mu_{\text{outros}}}{\lVert \mu_{\text{${ctx.nomePais}}} - \mu_{\text{outros}} \rVert}, \qquad h \leftarrow h - (h\cdot\hat r)\,\hat r`} />
         <p className="m-0 text-[14px] muted">Equivale a ortogonalizar os pesos que escrevem no fluxo: o modelo fica permanentemente incapaz de escrever nessa direção.</p>
       </Bloco>
       <Bloco titulo="O que observar">
         <ul className="m-0 pl-5 grid gap-1 list-disc">
-          <li>p(“ Paris”) cai de {pct(d.abl.paises.find((p) => p.capital === 'Paris')?.antes ?? m.pParisFR)} para {pct(d.abl.paises.find((p) => p.capital === 'Paris')?.depois ?? 0, 2)}.</li>
-          <li>A maioria das outras capitais continua sendo respondida: a remoção é bem específica, mas não perfeita.</li>
+          {ctx.ablitAntes !== null && ctx.ablitDepois !== null && <li>p(“ {ctx.capital}”) cai de {pct(ctx.ablitAntes)} para {pct(ctx.ablitDepois, 2)}.</li>}
+          {ctx.pais === 'fr'
+            ? <li>A maioria das outras capitais continua sendo respondida: a remoção é bem específica, mas não perfeita.</li>
+            : <li>A mesma receita da França, aplicada à {ctx.nomePais}: a especificidade para os outros países foi medida só para a França.</li>}
         </ul>
       </Bloco>
     </>

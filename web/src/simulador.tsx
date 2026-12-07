@@ -17,6 +17,13 @@ interface DadosSim { neuroniosIds: number[][]; condicoes: Condicao[]; tipos: str
 
 type Abrir = (t: Topico, n?: NeuronioSel) => void
 
+function textoCard(v: Tecnica, pais: string, outro: string) {
+  if (v === 'normal') return 'O modelo responde sozinho.'
+  if (v === 'steering') return `Soma um vetor “${outro}” à ${pais}.`
+  if (v === 'knockout') return `O último token não lê “ ${pais}”.`
+  return `Apaga a direção “${pais}” do modelo.`
+}
+
 function useJanelaBaixa() {
   const q = '(min-width: 1024px) and (max-height: 760px)'
   const [b, setB] = useState(() => window.matchMedia(q).matches)
@@ -48,11 +55,11 @@ function useSim() {
   return s
 }
 
-const OPCOES: { v: Tecnica; titulo: string; texto: string; icone: string }[] = [
-  { v: 'normal', titulo: 'Passagem normal', texto: 'O modelo responde sozinho.', icone: 'M4 12h16M14 6l6 6-6 6' },
-  { v: 'steering', titulo: 'Activation steering', texto: 'Soma um vetor “França” à Alemanha.', icone: 'M12 4v16M4 12h16' },
-  { v: 'knockout', titulo: 'Bloquear a atenção', texto: 'O último token não lê “ França”.', icone: 'M6 6l12 12M18 6L6 18' },
-  { v: 'ablit', titulo: 'Abliteração', texto: 'Apaga a direção “França” do modelo.', icone: 'M5 12h14' },
+const OPCOES: { v: Tecnica; titulo: string; icone: string }[] = [
+  { v: 'normal', titulo: 'Passagem normal', icone: 'M4 12h16M14 6l6 6-6 6' },
+  { v: 'steering', titulo: 'Activation steering', icone: 'M12 4v16M4 12h16' },
+  { v: 'knockout', titulo: 'Bloquear a atenção', icone: 'M6 6l12 12M18 6L6 18' },
+  { v: 'ablit', titulo: 'Abliteração', icone: 'M5 12h14' },
 ]
 
 export function Simulador({ d }: Pick<Props, 'd'>) {
@@ -71,9 +78,13 @@ export function Simulador({ d }: Pick<Props, 'd'>) {
   const [neur, setNeur] = useState<NeuronioSel | null>(null)
   const abrir: Abrir = (tp, n) => { setNeur(n ?? null); setTopico(tp) }
 
-  const id = tec === 'normal' ? prompt : tec === 'steering' ? `steer_${stPos}_${stCam}` : tec === 'knockout' ? ko : 'ablit'
+  const de = prompt === 'de'
+  const id = tec === 'normal' ? prompt
+    : tec === 'steering' ? `${de ? 'steer' : 'steerde'}_${stPos}_${stCam}`
+    : tec === 'knockout' ? (de ? ko.replace('ko_', 'kode_') : ko)
+    : de ? 'ablit_de' : 'ablit'
   const cond = sim?.condicoes.find((c) => c.id === id)
-  const ref = tec === 'normal' ? null : sim?.condicoes.find((c) => c.id === (tec === 'steering' ? 'de' : 'fr'))
+  const ref = tec === 'normal' ? null : sim?.condicoes.find((c) => c.id === prompt)
 
   // ao trocar de condição, recomeça a animação
   useEffect(() => { setT(0); setRodando(true) }, [id])
@@ -95,33 +106,61 @@ export function Simulador({ d }: Pick<Props, 'd'>) {
     return () => cancelAnimationFrame(raf.current)
   }, [rodando, vel])
 
-  if (!sim || !cond) return (
+  if (!sim) return (
     <div className="panel p-6 mt-6"><p className="m-0 muted">Carregando o simulador…</p></div>
+  )
+  if (!cond) return (
+    <div className="panel p-6 mt-6">
+      <p className="m-0">Esta combinação ainda não foi calculada.</p>
+      <button type="button" className="btn mt-3 px-4" onClick={() => { setTec('normal'); setPrompt('fr') }}>Voltar à passagem normal</button>
+    </div>
   )
   const camAtual = Math.max(0, Math.min(31, Math.floor(t)))
   const feito = t >= 32
   const m = d.meta
 
-  // qual prompt está rodando (o steering parte da Alemanha; bloqueio e abliteração, da França) e o que ele respondeu
-  const pais: 'fr' | 'de' = tec === 'normal' ? prompt : tec === 'steering' ? 'de' : 'fr'
+  // qual prompt está rodando (escolhido no seletor) e o que ele respondeu
+  const pais = prompt
   const nomePais = pais === 'fr' ? 'França' : m.paisContraste
   const capital = pais === 'fr' ? 'Paris' : m.capitalContraste
+  const outro = pais === 'fr' ? m.paisContraste : 'França'
+  const capOutro = pais === 'fr' ? m.capitalContraste : 'Paris'
   const resposta = cond.top1[31].trim() === m.alvos.contraste.trim() ? ' ' + m.capitalContraste : cond.top1[31]
   let camResposta = 31
   while (camResposta > 0 && cond.top1[camResposta - 1] === cond.top1[31]) camResposta--
-  const ctx: Contexto = { pais, nomePais, capital, pFinal: pais === 'fr' ? cond.final.pP : cond.final.pB, camResposta, resposta }
+  // medidas do sentido escolhido, tiradas das condições calculadas
+  const cnd = (i: string) => sim.condicoes.find((c) => c.id === i)
+  const pCap = (c?: Condicao) => (c ? (pais === 'fr' ? c.final.pP : c.final.pB) : null)
+  const virou = (c?: Condicao) => !!c && (pais === 'fr' ? c.final.pB > c.final.pP : c.final.pP > c.final.pB)
+  const pre = pais === 'de' ? 'steer' : 'steerde'
+  const camadas = [...Array(32).keys()]
+  const okSuj = camadas.filter((l) => virou(cnd(`${pre}_sujeito_${l}`)))
+  const okUlt = camadas.filter((l) => virou(cnd(`${pre}_ultimo_${l}`)))
+  const koC = (n: string) => cnd(pais === 'fr' ? n : n.replace('ko_', 'kode_'))
+  const r16 = koC('ko_ambas_16')?.top1[31]
+  const ctx: Contexto = {
+    pais, nomePais, capital, outro, capOutro, pFinal: pais === 'fr' ? cond.final.pP : cond.final.pB, camResposta, resposta,
+    steerSujAte: okSuj.length ? Math.max(...okSuj) : null, steerUltDesde: okUlt.length ? Math.min(...okUlt) : null,
+    koFull: pCap(koC('ko_full')), koLinear: pCap(koC('ko_linear')),
+    ko16: r16 ? (r16.trim() === m.alvos.contraste.trim() ? ' ' + m.capitalContraste : r16) : null,
+    ablitAntes: pCap(cnd(pais)), ablitDepois: pCap(cnd(pais === 'fr' ? 'ablit' : 'ablit_de')), pBase: pCap(cnd(pais)) ?? 0,
+  }
   const tokens = pais === 'fr' ? m.tokensFR : m.tokensDE
   const titulo =
     tec === 'normal' ? <>Como o Qwen3.5-9B vai de “{nomePais}” até “{capital}”</>
-    : tec === 'steering' ? <>Somando um vetor “França” no prompt da {m.paisContraste}: a resposta vira “Paris”?</>
-    : tec === 'knockout' ? <>Sem poder ler “França”, o modelo ainda chega a “Paris”?</>
-    : <>Sem a direção “França”, o modelo ainda chega a “Paris”?</>
+    : tec === 'steering' ? <>Somando um vetor “{outro}” no prompt da {nomePais}: a resposta vira “{capOutro}”?</>
+    : tec === 'knockout' ? <>Sem poder ler “{nomePais}”, o modelo ainda chega a “{capital}”?</>
+    : <>Sem a direção “{nomePais}”, o modelo ainda chega a “{capital}”?</>
 
   return (
     <>
-    <header className="flex flex-wrap items-center gap-x-6 gap-y-1.5 flex-none px-1">
-      <h1 className="display text-[clamp(22px,2.1vw,30px)] m-0">{titulo}</h1>
-      <div className="tokens-pequenos flex flex-wrap gap-1 items-center" aria-label="Prompt desta simulação">
+    <header className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-6 gap-y-1.5 flex-none px-1">
+      <h1 className="display text-[clamp(20px,2.1vw,30px)] m-0">{titulo}</h1>
+      <div className="flex items-center gap-2 compacto">
+        <span className="text-[13px] muted">Prompt</span>
+        <Seg rotulo="País do prompt" valor={prompt} aoMudar={setPrompt} opcoes={[{ v: 'fr', r: 'França' }, { v: 'de', r: d.meta.paisContraste }]} />
+      </div>
+      <div className="tokens-pequenos col-span-2 flex flex-wrap gap-1 items-center" aria-label="Prompt desta simulação">
         {tokens.map((tk, i) => <Token key={i} t={tk} tipo={i >= m.iniSujeito && i <= m.posSujeito ? 'fr' : i === tokens.length - 1 ? 'last' : undefined} />)}
         <span className="mx-1 muted">→</span>
         <span key={feito ? resposta : 'calc'} className={`tok fr evento ${feito ? '' : 'calc'}`} style={{ fontWeight: 700 }}
@@ -144,7 +183,7 @@ export function Simulador({ d }: Pick<Props, 'd'>) {
                   <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden className="flex-none"><circle cx="12" cy="12" r="11" fill={tec === o.v ? 'var(--accent)' : 'var(--rule)'} /><path d={o.icone} stroke={tec === o.v ? 'var(--on-accent)' : 'var(--ink)'} strokeWidth="2.4" fill="none" strokeLinecap="round" transform="translate(3.6 3.6) scale(.7)" /></svg>
                   {o.titulo}
                 </span>
-                <span className="desc-card block text-[12.5px] muted mt-0.5 leading-snug">{o.texto}</span>
+                <span className="desc-card block text-[12.5px] muted mt-0.5 leading-snug">{textoCard(o.v, nomePais, outro)}</span>
               </button>
               <BotaoInfo className="absolute top-2 right-2" rotulo={`O que é ${o.titulo}?`} aoClicar={() => setInfoTec(o.v)} />
             </div>
@@ -152,10 +191,9 @@ export function Simulador({ d }: Pick<Props, 'd'>) {
         </div>
 
         <div className="flex flex-wrap items-center gap-2 compacto">
-          {tec === 'normal' && <Seg rotulo="Prompt" valor={prompt} aoMudar={setPrompt} opcoes={[{ v: 'fr', r: 'França' }, { v: 'de', r: d.meta.paisContraste }]} />}
           {tec === 'steering' && (
             <>
-              <Seg rotulo="Onde somar" valor={stPos} aoMudar={setStPos} opcoes={[{ v: 'sujeito', r: `no token “${d.meta.paisContraste}”` }, { v: 'ultimo', r: 'no último token' }]} />
+              <Seg rotulo="Onde somar" valor={stPos} aoMudar={setStPos} opcoes={[{ v: 'sujeito', r: `no token “${nomePais}”` }, { v: 'ultimo', r: 'no último token' }]} />
               <div className="w-full grid gap-0.5 mt-1">
                 <label htmlFor="sim-camada-steer" className="flex items-baseline justify-between text-[13px]">
                   <span>Camada onde o vetor é somado</span>
@@ -167,7 +205,7 @@ export function Simulador({ d }: Pick<Props, 'd'>) {
             </>
           )}
           {tec === 'knockout' && <Seg rotulo="Onde bloquear" valor={ko} aoMudar={setKo} opcoes={[{ v: 'ko_full', r: 'só atenção cheia' }, { v: 'ko_linear', r: 'só DeltaNet' }, { v: 'ko_ambas', r: 'as duas' }, { v: 'ko_ambas_16', r: 'as duas, 16–27' }]} />}
-          {tec === 'ablit' && <span className="text-[12.5px] muted leading-snug">Direção “França” (camada {d.abl.camadaDirecao}) apagada na saída de todas as camadas.</span>}
+          {tec === 'ablit' && <span className="text-[12.5px] muted leading-snug">Direção “{nomePais}” (camada {d.abl.camadaDirecao}) apagada na saída de todas as camadas.</span>}
         </div>
 
         <div className="grid gap-2 lg:mt-auto">
@@ -178,15 +216,15 @@ export function Simulador({ d }: Pick<Props, 'd'>) {
             <button type="button" className="btn px-3 whitespace-nowrap text-[14px]" onClick={() => { setRodando(false); setT((x) => Math.min(32, Math.floor(x) + 1)) }} aria-label="Avançar uma camada">+1 camada</button>
           </div>
           <div className="compacto"><Seg rotulo="Velocidade" valor={vel} aoMudar={setVel} opcoes={[{ v: 0.5, r: 'devagar' }, { v: 1, r: 'normal' }, { v: 2.5, r: 'rápido' }]} /></div>
-          <Status cond={cond} cam={camAtual} feito={feito} tipos={sim.tipos} rodando={rodando} d={d} />
+          <Status cond={cond} cam={camAtual} feito={feito} tipos={sim.tipos} rodando={rodando} ctx={ctx} />
         </div>
       </aside>
 
       <div className="flex flex-col gap-3 min-h-0 min-w-0">
-        <Rede sim={sim} cond={cond} t={t} d={d} abrir={abrir} />
+        <Rede sim={sim} cond={cond} t={t} nomePais={nomePais} abrir={abrir} />
         <div className="grid gap-3 flex-1 min-h-0 md:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
           <Bussola cond={cond} t={t} todas={sim.condicoes} d={d} abrir={abrir} />
-          <Placar cond={cond} ref_={ref ?? null} t={t} d={d} tec={tec} abrir={abrir} />
+          <Placar cond={cond} ref_={ref ?? null} t={t} d={d} tec={tec} ctx={ctx} abrir={abrir} />
         </div>
       </div>
 
@@ -212,14 +250,14 @@ export function Simulador({ d }: Pick<Props, 'd'>) {
   )
 }
 
-function Status({ cond, cam, feito, tipos, rodando, d }: { cond: Condicao; cam: number; feito: boolean; tipos: string[]; rodando: boolean; d: Dados }) {
+function Status({ cond, cam, feito, tipos, rodando, ctx }: { cond: Condicao; cam: number; feito: boolean; tipos: string[]; rodando: boolean; ctx: Contexto }) {
   const full = tipos[cam] === 'full_attention'
   const ev = cond.evento
   let msg: string
-  if (feito) msg = `Pronto: resposta final “${fmtTok(cond.pParis[31] >= cond.pBer[31] ? ' Paris' : ' ' + d.meta.capitalContraste)}”`
+  if (feito) msg = `Pronto: resposta final “${fmtTok(ctx.resposta)}”`
   else if (ev?.tipo === 'steering' && ev.camada === cam) msg = `⚡ Camada ${cam}: injetando o vetor de steering!`
-  else if (ev?.tipo === 'knockout' && ev.camadas?.includes(cam)) msg = `Camada ${cam}: ${full ? 'atenção cheia' : 'DeltaNet'} bloqueada para “ França”`
-  else if (ev?.tipo === 'ablit') msg = `Camada ${cam}: calculando… e apagando a direção “França”`
+  else if (ev?.tipo === 'knockout' && ev.camadas?.includes(cam)) msg = `Camada ${cam}: ${full ? 'atenção cheia' : 'DeltaNet'} bloqueada para “ ${ctx.nomePais}”`
+  else if (ev?.tipo === 'ablit') msg = `Camada ${cam}: calculando… e apagando a direção “${ctx.nomePais}”`
   else if (cond.id === 'fr' || cond.id === 'de') {
     if (cam < 18) msg = `Camada ${cam}: ${full ? 'atenção cheia olhando todos os tokens' : 'DeltaNet atualizando a memória'}; o país ainda mora no token do sujeito`
     else if (cam < 23) msg = `Camada ${cam}: copiando o país para o último token…`
@@ -237,7 +275,7 @@ function Status({ cond, cam, feito, tipos, rodando, d }: { cond: Condicao; cam: 
 }
 
 // Painel de neurônios: 32 colunas × 12 neurônios reais do MLP (no último token)
-function Rede({ sim, cond, t, d, abrir }: { sim: DadosSim; cond: Condicao; t: number; d: Dados; abrir: Abrir }) {
+function Rede({ sim, cond, t, nomePais, abrir }: { sim: DadosSim; cond: Condicao; t: number; nomePais: string; abrir: Abrir }) {
   const [ref, W0] = useLargura<HTMLDivElement>()
   const [hov, setHov] = useState<[number, number] | null>(null)
   const W = Math.max(W0, 600)
@@ -289,7 +327,7 @@ function Rede({ sim, cond, t, d, abrir }: { sim: DadosSim; cond: Condicao; t: nu
           <g className="clicavel" onClick={() => abrir('entrada')}>
             <rect x={10} y={H / 2 - 30} width={66} height={60} rx="12" fill="var(--panel)" />
             <text x={43} y={H / 2 - 8} fontSize="12" textAnchor="middle" fill="var(--muted)">entrada</text>
-            <text x={43} y={H / 2 + 12} fontSize="13" fontWeight="700" textAnchor="middle" fill="var(--ink)">“… {cond.id.startsWith('steer') || cond.id === 'de' ? d.meta.paisContraste.slice(0, 5) + '.' : 'França'} é”</text>
+            <text x={43} y={H / 2 + 12} fontSize="13" fontWeight="700" textAnchor="middle" fill="var(--ink)">“… {nomePais.length > 7 ? nomePais.slice(0, 5) + '.' : nomePais} é”</text>
           </g>
           {/* conexões */}
           {arestas.map(([l, x1, y1, x2, y2], i) => (
@@ -406,7 +444,7 @@ function Bussola({ cond, t, todas, d, abrir }: { cond: Condicao; t: number; toda
   )
 }
 
-function Placar({ cond, ref_, t, d, tec, abrir }: { cond: Condicao; ref_: Condicao | null; t: number; d: Dados; tec: Tecnica; abrir: Abrir }) {
+function Placar({ cond, ref_, t, d, tec, ctx, abrir }: { cond: Condicao; ref_: Condicao | null; t: number; d: Dados; tec: Tecnica; ctx: Contexto; abrir: Abrir }) {
   const [box, { w: W, h: H }] = useTamanho<HTMLDivElement>()
   const cam = Math.max(0, Math.min(31, Math.floor(t)))
   const pP = cond.pParis[cam], pB = cond.pBer[cam]
@@ -438,7 +476,7 @@ function Placar({ cond, ref_, t, d, tec, abrir }: { cond: Condicao; ref_: Condic
         {W > 0 && H > 0 && (
           <svg width={W} height={H} className="absolute inset-0" role="img" aria-label="Probabilidade de Paris ao longo das camadas" style={{ display: 'block' }}>
             {[0, 0.5, 1].map((v) => <g key={v}><line x1={mL} x2={W - mR} y1={Y(v)} y2={Y(v)} stroke="var(--grid)" /><text x={mL - 6} y={Y(v) + 4} fontSize="11" textAnchor="end" fill="var(--muted)">{pct(v, 0)}</text></g>)}
-            {ref_ && <path d={linha(ref_.pParis, 31)} fill="none" stroke="var(--fr)" strokeWidth="1.5" strokeDasharray="3 4" opacity="0.6" />}
+            {ref_ && <path d={linha(ctx.pais === 'fr' ? ref_.pParis : ref_.pBer, 31)} fill="none" stroke={ctx.pais === 'fr' ? 'var(--fr)' : 'var(--de)'} strokeWidth="1.5" strokeDasharray="3 4" opacity="0.6" />}
             <path d={linha(cond.pParis, cam)} fill="none" stroke="var(--fr)" strokeWidth="2.5" strokeLinejoin="round" />
             <path d={linha(cond.pBer, cam)} fill="none" stroke="var(--de)" strokeWidth="2.5" strokeLinejoin="round" />
             <circle cx={X(cam)} cy={Y(pP)} r="4.5" fill="var(--fr)" stroke="var(--bg)" strokeWidth="2" />
@@ -448,7 +486,7 @@ function Placar({ cond, ref_, t, d, tec, abrir }: { cond: Condicao; ref_: Condic
       </div>
       <p className="so-alto text-[12px] muted m-0">
         {tec === 'normal' ? 'Linhas: p(Paris) e p(Berlim) pela leitura do logit lens em cada camada.'
-          : `Tracejado: p(Paris) no prompt ${tec === 'steering' ? `da ${d.meta.paisContraste}` : 'da França'} sem intervenção, para comparar.`}
+          : `Tracejado: p(${ctx.capital}) no prompt da ${ctx.nomePais} sem intervenção, para comparar.`}
         {t >= 32 && <> Resposta final: <b>{pct(cond.final.pP)}</b> Paris, <b>{pct(cond.final.pB)}</b> {d.meta.capitalContraste}.</>}
       </p>
     </div>

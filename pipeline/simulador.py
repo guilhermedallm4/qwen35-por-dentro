@@ -103,21 +103,34 @@ def main():
                 h[0, pos] += v.to(h.device, h.dtype)
         return f
 
-    for pnome, pos in (("sujeito", pos_suj), ("ultimo", ult)):
-        for l in range(L):
-            v = fr_r[l + 1, pos] - de_r[l + 1, pos]
-            p = passada(ids_de, [somar(l, pos, v)])
-            condicoes.append(compactar(p, f"steer_{pnome}_{l}", f"{meta['paisContraste']} + steering no {'sujeito' if pnome == 'sujeito' else 'último token'} na camada {l}",
-                                       {"camada": l, "tipo": "steering", "texto": f"+ vetor França − {meta['paisContraste']}"}))
-        print("steering", pnome, flush=True)
+    # steering: prompt da Alemanha + (França − Alemanha)  -> steer_*;  prompt da França + (Alemanha − França) -> steerde_*
+    for prefixo, ids_base, alvo_r, base_r, nome_alvo, nome_base in (
+            ("steer", ids_de, fr_r, de_r, "França", meta["paisContraste"]),
+            ("steerde", ids_fr, de_r, fr_r, meta["paisContraste"], "França")):
+        for pnome, pos in (("sujeito", pos_suj), ("ultimo", ult)):
+            for l in range(L):
+                v = alvo_r[l + 1, pos] - base_r[l + 1, pos]
+                p = passada(ids_base, [somar(l, pos, v)])
+                condicoes.append(compactar(p, f"{prefixo}_{pnome}_{l}", f"{nome_base} + steering no {'sujeito' if pnome == 'sujeito' else 'último token'} na camada {l}",
+                                           {"camada": l, "tipo": "steering", "texto": f"+ vetor {nome_alvo} − {nome_base}"}))
+            print(prefixo, pnome, flush=True)
 
-    rh = est["dir_conc"][abl["camadaDirecao"] + 1].float()
-    rh = (rh / rh.norm()).to(C.DEV)
+    lstar = abl["camadaDirecao"] + 1
+    suj_ds, y_ds = est["suj_ds"].float(), est["y_ds"]
+    nomes = [p[0] for p in est["paises"]] if isinstance(est["paises"][0], (list, tuple)) else list(est["paises"])
+    i_de = nomes.index(meta["paisContraste"])
+    dirs = {"ablit": est["dir_conc"][lstar].float(),                                                  # França (a mesma da versão completa)
+            "ablit_de": suj_ds[y_ds == i_de, lstar].mean(0) - suj_ds[y_ds != i_de, lstar].mean(0)}    # Alemanha, mesma receita
+    for nome, ids_base, pais in (("ablit", ids_fr, "França"), ("ablit_de", ids_de, meta["paisContraste"])):
+        rh = dirs[nome]
+        rh = (rh / rh.norm()).to(C.DEV)
 
-    def ablar(camada, h):
-        h -= ((h.float() @ rh)[..., None] * rh).to(h.dtype)
-    condicoes.append(compactar(passada(ids_fr, [ablar]), "ablit", "França com a direção “França” apagada de todas as camadas",
-                               {"camada": -1, "tipo": "ablit", "texto": "apagando a direção “França”"}))
+        def ablar(camada, h, rh=rh):
+            h -= ((h.float() @ rh)[..., None] * rh).to(h.dtype)
+        p = passada(ids_base, [ablar])
+        condicoes.append(compactar(p, nome, f"{pais} com a direção “{pais}” apagada de todas as camadas",
+                                   {"camada": -1, "tipo": "ablit", "texto": f"apagando a direção “{pais}”"}))
+        print(nome, round(p["final"]["pP"], 4), round(p["final"]["pB"], 4), flush=True)
 
     def bloqueio_linear(camadas):
         def registrar():
@@ -135,11 +148,13 @@ def main():
              ("ko_linear", "Bloqueio só na atenção linear (24 camadas)", [], LIN),
              ("ko_ambas", "Bloqueio nas duas vias, todas as camadas", FULL, LIN),
              ("ko_ambas_16", "Bloqueio nas duas vias, camadas 16–27", [l for l in FULL if 16 <= l <= 27], [l for l in LIN if 16 <= l <= 27])]
-    for nome, descr, full, lin in casos:
-        p = passada(ids_fr, registrar_extra=bloqueio_linear(lin), att={l: [([ult], suj, 0.0)] for l in full})
-        condicoes.append(compactar(p, nome, descr, {"camada": -1, "tipo": "knockout", "texto": "o último token não pode ler “ França”",
-                                                    "camadas": sorted(full + lin)}))
-        print(nome, round(p["final"]["pP"], 4), flush=True)
+    for sufixo, ids_base, pais in (("", ids_fr, "França"), ("_de", ids_de, meta["paisContraste"])):
+        for nome, descr, full, lin in casos:
+            p = passada(ids_base, registrar_extra=bloqueio_linear(lin), att={l: [([ult], suj, 0.0)] for l in full})
+            nome_c = nome.replace("ko_", "kode_") if sufixo else nome
+            condicoes.append(compactar(p, nome_c, f"{pais}: {descr[0].lower() + descr[1:]}",
+                                       {"camada": -1, "tipo": "knockout", "texto": f"o último token não pode ler “ {pais}”", "camadas": sorted(full + lin)}))
+            print(nome_c, round(p["final"]["pP"], 4), round(p["final"]["pB"], 4), flush=True)
 
     out = {"neuroniosIds": escolhidos, "condicoes": condicoes, "tipos": m.tipos}
     (DADOS / "simulador.json").write_text(json.dumps(out, ensure_ascii=False, separators=(",", ":")))
