@@ -5,6 +5,7 @@ import type { Props } from './App'
 import { useLargura } from './charts'
 import { TRADUCAO, fmtTok, pct, type Dados } from './data'
 import { Seg } from './ui'
+import { BotaoInfo, ExplicacaoTecnica, ExplicacaoTopico, Modal, NOMES_TECNICA, TOPICOS, type NeuronioSel, type Tecnica, type Topico } from './explicacoes'
 
 interface Condicao {
   id: string; descricao: string
@@ -14,7 +15,7 @@ interface Condicao {
 }
 interface DadosSim { neuroniosIds: number[][]; condicoes: Condicao[]; tipos: string[] }
 
-type Tecnica = 'normal' | 'steering' | 'knockout' | 'ablit'
+type Abrir = (t: Topico, n?: NeuronioSel) => void
 
 function useSim() {
   const [s, setS] = useState<DadosSim | null>(null)
@@ -40,6 +41,10 @@ export function Simulador({ d }: Pick<Props, 'd'>) {
   const [rodando, setRodando] = useState(false)
   const [vel, setVel] = useState(1)
   const raf = useRef(0)
+  const [infoTec, setInfoTec] = useState<Tecnica | null>(null)
+  const [topico, setTopico] = useState<Topico | null>(null)
+  const [neur, setNeur] = useState<NeuronioSel | null>(null)
+  const abrir: Abrir = (tp, n) => { setNeur(n ?? null); setTopico(tp) }
 
   const id = tec === 'normal' ? prompt : tec === 'steering' ? `steer_${stPos}_${stCam}` : tec === 'knockout' ? ko : 'ablit'
   const cond = sim?.condicoes.find((c) => c.id === id)
@@ -76,15 +81,18 @@ export function Simulador({ d }: Pick<Props, 'd'>) {
       <h2 className="text-[22px] font-bold m-0">O que você quer ver?</h2>
       <div className="grid gap-2 mt-3 grid-cols-2 lg:grid-cols-4" role="radiogroup" aria-label="Técnica">
         {OPCOES.map((o) => (
-          <button key={o.v} type="button" role="radio" aria-checked={tec === o.v} onClick={() => setTec(o.v)}
-            className="text-left rounded-2xl p-3 sm:p-4 cursor-pointer border-2 transition-colors"
+          <div key={o.v} className="relative">
+          <button type="button" role="radio" aria-checked={tec === o.v} onClick={() => setTec(o.v)}
+            className="w-full h-full text-left rounded-2xl p-3 sm:p-4 pr-11 cursor-pointer border-2 transition-colors"
             style={{ background: tec === o.v ? 'var(--bg)' : 'transparent', borderColor: tec === o.v ? 'var(--accent)' : 'var(--rule)' }}>
             <span className="flex items-center gap-2 font-bold text-[15px]">
-              <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden><circle cx="12" cy="12" r="11" fill={tec === o.v ? 'var(--accent)' : 'var(--rule)'} /><path d={o.icone} stroke={tec === o.v ? 'var(--on-accent)' : 'var(--ink)'} strokeWidth="2.4" fill="none" strokeLinecap="round" transform="translate(3.6 3.6) scale(.7)" /></svg>
+              <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden className="flex-none"><circle cx="12" cy="12" r="11" fill={tec === o.v ? 'var(--accent)' : 'var(--rule)'} /><path d={o.icone} stroke={tec === o.v ? 'var(--on-accent)' : 'var(--ink)'} strokeWidth="2.4" fill="none" strokeLinecap="round" transform="translate(3.6 3.6) scale(.7)" /></svg>
               {o.titulo}
             </span>
             <span className="block text-[13px] muted mt-1 leading-snug">{o.texto}</span>
           </button>
+          <BotaoInfo className="absolute top-2.5 right-2.5" rotulo={`O que é ${o.titulo}?`} aoClicar={() => setInfoTec(o.v)} />
+          </div>
         ))}
       </div>
 
@@ -112,12 +120,30 @@ export function Simulador({ d }: Pick<Props, 'd'>) {
         <Status cond={cond} cam={camAtual} feito={feito} tipos={sim.tipos} rodando={rodando} d={d} />
       </div>
 
-      <Rede sim={sim} cond={cond} t={t} d={d} />
+      <Rede sim={sim} cond={cond} t={t} d={d} abrir={abrir} />
 
       <div className="grid gap-4 mt-4 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
-        <Bussola cond={cond} t={t} todas={sim.condicoes} d={d} />
-        <Placar cond={cond} ref_={ref ?? null} t={t} d={d} tec={tec} />
+        <Bussola cond={cond} t={t} todas={sim.condicoes} d={d} abrir={abrir} />
+        <Placar cond={cond} ref_={ref ?? null} t={t} d={d} tec={tec} abrir={abrir} />
       </div>
+
+      <Modal aberto={infoTec !== null} subtitulo="Técnica" titulo={infoTec ? NOMES_TECNICA[infoTec] : ''} aoFechar={() => setInfoTec(null)}>
+        {infoTec && <ExplicacaoTecnica tec={infoTec} d={d} />}
+        {infoTec && infoTec !== tec && (
+          <button type="button" className="btn primario mt-5" onClick={() => { setTec(infoTec); setInfoTec(null) }}>Ver {NOMES_TECNICA[infoTec].toLowerCase()} na rede</button>
+        )}
+      </Modal>
+      <Modal largo aberto={topico !== null} subtitulo="Como ler a rede" titulo={TOPICOS.find((x) => x.v === topico)?.r ?? ''} aoFechar={() => setTopico(null)}>
+        <div className="grid gap-5 md:grid-cols-[13rem_minmax(0,1fr)]">
+          <nav aria-label="Partes da rede" className="flex md:flex-col gap-1 overflow-x-auto md:overflow-visible pb-1">
+            {TOPICOS.map((x) => (
+              <button key={x.v} type="button" aria-current={topico === x.v ? 'true' : undefined} onClick={() => abrir(x.v)}
+                className="topico">{x.r}</button>
+            ))}
+          </nav>
+          <div>{topico && <ExplicacaoTopico topico={topico} d={d} neuronio={topico === 'neuronio' ? neur : null} />}</div>
+        </div>
+      </Modal>
     </div>
   )
 }
@@ -147,12 +173,12 @@ function Status({ cond, cam, feito, tipos, rodando, d }: { cond: Condicao; cam: 
 }
 
 // Painel de neurônios: 32 colunas × 12 neurônios reais do MLP (no último token)
-function Rede({ sim, cond, t, d }: { sim: DadosSim; cond: Condicao; t: number; d: Dados }) {
+function Rede({ sim, cond, t, d, abrir }: { sim: DadosSim; cond: Condicao; t: number; d: Dados; abrir: Abrir }) {
   const [ref, W0] = useLargura<HTMLDivElement>()
   const [hov, setHov] = useState<[number, number] | null>(null)
   const W = Math.max(W0, 720)
   const N = cond.neuronios[0].length
-  const H = 300, mL = 92, mR = 104, top = 46, bot = 30
+  const H = 320, mL = 92, mR = 104, top = 66, bot = 30
   const X = (l: number) => mL + (l / 31) * (W - mL - mR)
   const Y = (k: number) => top + (k + 0.5) * ((H - top - bot) / N)
   const cam = Math.max(0, Math.min(31, Math.floor(t)))
@@ -171,14 +197,31 @@ function Rede({ sim, cond, t, d }: { sim: DadosSim; cond: Condicao; t: number; d
   const cor = (v: number) => (v >= 0 ? `color-mix(in oklab, var(--fr) ${Math.round(18 + Math.min(1, v) * 82)}%, var(--bg))` : `color-mix(in oklab, var(--de) ${Math.round(18 + Math.min(1, -v) * 82)}%, var(--bg))`)
   const palpite = cond.top1[cam]
   return (
-    <div ref={ref} className="scroll-x mt-4 rounded-2xl relative" style={{ background: 'var(--bg)' }} onMouseLeave={() => setHov(null)}>
+    <div className="mt-4 rounded-2xl" style={{ background: 'var(--bg)' }}>
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 pt-3">
+      <h3 className="text-[16px] font-bold m-0">A rede por dentro</h3>
+      <BotaoInfo rotulo="Como ler esta rede" aoClicar={() => abrir('rede')} />
+      <span className="text-[13px] muted">Clique em qualquer parte da rede para saber o que ela é.</span>
+    </div>
+    <div ref={ref} className="scroll-x relative" onMouseLeave={() => setHov(null)}>
       {W0 > 0 && (
-        <svg width={W} height={H} role="img" aria-label={`Rede com 32 camadas; camada atual ${cam}`} style={{ display: 'block' }}>
+        <svg width={W} height={H} role="img" aria-label={`Rede com 32 camadas; camada atual ${cam}. Clique nas partes para ver explicações.`} style={{ display: 'block' }}>
           <defs>
             <linearGradient id="varre" x1="0" x2="1"><stop offset="0" stopColor="var(--accent)" stopOpacity="0" /><stop offset="1" stopColor="var(--accent)" stopOpacity="0.22" /></linearGradient>
+            <marker id="seta-fluxo" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10Z" fill="var(--accent)" /></marker>
           </defs>
+          {/* fundo: visão geral */}
+          <rect className="clicavel" x={0} y={0} width={W} height={H} fill="transparent" onClick={() => abrir('rede')} />
+          {/* área entre as camadas: fluxo residual */}
+          <rect className="clicavel" x={mL - 14} y={top - 4} width={W - mL - mR + 28} height={H - top - bot + 8} rx="10" fill="transparent" onClick={() => abrir('fluxo')} />
+          {/* faixa do fluxo residual */}
+          <g className="clicavel" onClick={() => abrir('fluxo')}>
+            <line x1={86} x2={W - mR + 6} y1={16} y2={16} stroke="var(--accent)" strokeWidth="2.5" strokeOpacity="0.55" markerEnd="url(#seta-fluxo)" />
+            <line x1={86} x2={W - mR + 6} y1={16} y2={16} stroke="transparent" strokeWidth="18" />
+            <text x={mL} y={11} fontSize="12" fontWeight="700" fill="var(--accent)" className="nostroke">fluxo residual: o vetor do último token passando pelas camadas</text>
+          </g>
           {/* entrada */}
-          <g>
+          <g className="clicavel" onClick={() => abrir('entrada')}>
             <rect x={10} y={H / 2 - 30} width={66} height={60} rx="12" fill="var(--panel)" />
             <text x={43} y={H / 2 - 8} fontSize="12" textAnchor="middle" fill="var(--muted)">entrada</text>
             <text x={43} y={H / 2 + 12} fontSize="13" fontWeight="700" textAnchor="middle" fill="var(--ink)">“… {cond.id.startsWith('steer') || cond.id === 'de' ? d.meta.paisContraste.slice(0, 5) + '.' : 'França'} é”</text>
@@ -196,31 +239,32 @@ function Rede({ sim, cond, t, d }: { sim: DadosSim; cond: Condicao; t: number; d
             const bloqueado = ev?.tipo === 'knockout' && ev.camadas?.includes(l)
             return (
               <g key={l}>
-                {full && <rect x={X(l) - 9} y={top - 10} width={18} height={H - top - bot + 18} rx="9" fill="var(--panel)" />}
-                {full && <g transform={`translate(${X(l)},${top - 22})`}><ellipse rx="7" ry="4.2" fill="none" stroke="var(--muted)" strokeWidth="1.4" /><circle r="2" fill="var(--muted)" /></g>}
+                {full && <rect className="clicavel" x={X(l) - 9} y={top - 10} width={18} height={H - top - bot + 18} rx="9" fill="var(--panel)" onClick={() => abrir('camadas')} />}
+                {full && <g className="clicavel" transform={`translate(${X(l)},${top - 22})`} onClick={() => abrir('camadas')}><circle r="10" fill="transparent" /><ellipse rx="7" ry="4.2" fill="none" stroke="var(--muted)" strokeWidth="1.4" /><circle r="2" fill="var(--muted)" /></g>}
                 {cond.neuronios[l].map((v, k) => (
                   <circle key={k} className="neur" cx={X(l)} cy={Y(k)} r={ativo ? 3 + Math.min(1, Math.abs(v)) * 4.5 : 3}
                     fill={ativo ? cor(v) : 'var(--neutral)'} stroke="var(--bg)" strokeWidth="1.5"
-                    onMouseEnter={() => setHov([l, k])} />
+                    style={{ cursor: 'pointer' }} onMouseEnter={() => setHov([l, k])}
+                    onClick={() => abrir('neuronio', { camada: l, id: sim.neuroniosIds[l][k], valor: v })} />
                 ))}
-                {bloqueado && <g transform={`translate(${X(l)},${H - bot + 12})`}><circle r="7" fill="var(--bg)" stroke="var(--muted)" /><path d="M-3,-3L3,3M3,-3L-3,3" stroke="var(--ink)" strokeWidth="1.8" /></g>}
-                {ev?.tipo === 'ablit' && ativo && <text x={X(l)} y={H - bot + 16} fontSize="11" textAnchor="middle" fill="var(--muted)">−r̂</text>}
-                {(l % 4 === 3 || l === 0) && !bloqueado && ev?.tipo !== 'ablit' && <text x={X(l)} y={H - 10} fontSize="11" textAnchor="middle" fill="var(--muted)" className="num">{l}</text>}
+                {bloqueado && <g className="clicavel" onClick={() => abrir('intervencao')} transform={`translate(${X(l)},${H - bot + 12})`}><circle r="7" fill="var(--bg)" stroke="var(--muted)" /><path d="M-3,-3L3,3M3,-3L-3,3" stroke="var(--ink)" strokeWidth="1.8" /></g>}
+                {ev?.tipo === 'ablit' && ativo && <text className="clicavel" onClick={() => abrir('intervencao')} x={X(l)} y={H - bot + 16} fontSize="11" textAnchor="middle" fill="var(--muted)">−r̂</text>}
+                {(l % 4 === 3 || l === 0) && !bloqueado && ev?.tipo !== 'ablit' && <text onClick={() => abrir('camadas')} x={X(l)} y={H - 10} fontSize="11" textAnchor="middle" fill="var(--muted)" className="num clicavel">{l}</text>}
               </g>
             )
           })}
           {/* injeção de steering */}
           {ev?.tipo === 'steering' && (
-            <g transform={`translate(${X(ev.camada)},${top - 24})`}>
+            <g className="clicavel" onClick={() => abrir('intervencao')} transform={`translate(${X(ev.camada)},${top - 24})`}>
               {t >= ev.camada && t < ev.camada + 1.5 && <circle r="14" fill="var(--fr)" className="onda" />}
               <circle r="11" fill={t >= ev.camada ? 'var(--fr)' : 'var(--bg)'} stroke="var(--fr)" strokeWidth="2" />
               <text y="4.5" fontSize="14" fontWeight="800" textAnchor="middle" fill={t >= ev.camada ? 'var(--bg)' : 'var(--fr)'} className="nostroke">+v</text>
             </g>
           )}
           {/* cursor da camada atual */}
-          {t < 32 && <g><circle cx={X(cam)} cy={top - 24} r="5" fill="var(--accent)" className="onda" /><circle cx={X(cam)} cy={top - 24} r="4" fill="var(--accent)" /></g>}
+          {t < 32 && <g className="clicavel" onClick={() => abrir('intervencao')}><circle cx={X(cam)} cy={top - 24} r="5" fill="var(--accent)" className="onda" /><circle cx={X(cam)} cy={top - 24} r="4" fill="var(--accent)" /></g>}
           {/* saída */}
-          <g transform={`translate(${W - mR + 16},${H / 2 - 34})`}>
+          <g className="clicavel" onClick={() => abrir('resposta')} transform={`translate(${W - mR + 16},${H / 2 - 34})`}>
             <rect width={mR - 24} height={68} rx="12" fill={t >= 32 ? 'var(--fr-soft)' : 'var(--panel)'} />
             <text x={(mR - 24) / 2} y={20} fontSize="11" textAnchor="middle" fill="var(--muted)">{t >= 32 ? 'resposta' : 'palpite agora'}</text>
             <text key={palpite} className="evento" x={(mR - 24) / 2} y={44} fontSize="16" fontWeight="800" textAnchor="middle" fill="var(--ink)">{fmtTok(palpite).slice(0, 8)}</text>
@@ -232,10 +276,11 @@ function Rede({ sim, cond, t, d }: { sim: DadosSim; cond: Condicao; t: number; d
         <div className="tip" style={{ left: Math.min(X(hov[0]) + 12, W - 240), top: Y(hov[1]) + 8 }}>
           <b>Camada {hov[0]} · neurônio {sim.neuroniosIds[hov[0]][hov[1]]}</b> do MLP (de 12 288)<br />
           ativação relativa: {cond.neuronios[hov[0]][hov[1]].toFixed(2).replace('.', ',')}<br />
-          <span className="opacity-75">coral = positiva, azul = negativa; tamanho = intensidade</span>
+          <span className="opacity-75">coral = positiva, azul = negativa; tamanho = intensidade · clique para saber mais</span>
         </div>
       )}
-      <div className="flex flex-wrap gap-x-5 gap-y-1 px-3 pb-2 text-[12px] muted">
+    </div>
+      <div className="flex flex-wrap gap-x-5 gap-y-1 px-4 pb-3 text-[12px] muted">
         <span>Cada bolinha é um neurônio real do MLP no último token (12 de 12 288 por camada, os mais ativos nos prompts originais).</span>
         <span className="inline-flex items-center gap-1"><svg width="16" height="10"><ellipse cx="8" cy="5" rx="6" ry="3.6" fill="none" stroke="var(--muted)" strokeWidth="1.4" /><circle cx="8" cy="5" r="1.6" fill="var(--muted)" /></svg>camada de atenção cheia</span>
       </div>
@@ -244,7 +289,7 @@ function Rede({ sim, cond, t, d }: { sim: DadosSim; cond: Condicao; t: number; d
 }
 
 // Bússola: para onde o vetor aponta, entre a direção de saída de " Paris" e a de " Ber"
-function Bussola({ cond, t, todas, d }: { cond: Condicao; t: number; todas: Condicao[]; d: Dados }) {
+function Bussola({ cond, t, todas, d, abrir }: { cond: Condicao; t: number; todas: Condicao[]; d: Dados; abrir: Abrir }) {
   const [box, W] = useLargura<HTMLDivElement>()
   const H = 330
   const base = ['fr', 'de'].map((i) => todas.find((c) => c.id === i)!)
@@ -263,7 +308,7 @@ function Bussola({ cond, t, todas, d }: { cond: Condicao; t: number; todas: Cond
   const lado = px >= py
   return (
     <div className="rounded-2xl p-4" style={{ background: 'var(--bg)' }}>
-      <h3 className="text-[16px] font-bold m-0">Para onde o vetor está apontando</h3>
+      <div className="flex items-center gap-2"><h3 className="text-[16px] font-bold m-0">Para onde o vetor está apontando</h3><BotaoInfo rotulo="Como ler a bússola" aoClicar={() => abrir('bussola')} /></div>
       <p className="text-[13px] muted mt-1 mb-2">Cada ponto é o vetor do último token numa camada, medido contra a direção que a saída usa para escrever “ Paris” (→) e “{d.meta.alvos.contraste}” (↑).</p>
       <div ref={box} style={{ height: H }} className="relative">
         {W > 0 && (
@@ -298,7 +343,7 @@ function Bussola({ cond, t, todas, d }: { cond: Condicao; t: number; todas: Cond
   )
 }
 
-function Placar({ cond, ref_, t, d, tec }: { cond: Condicao; ref_: Condicao | null; t: number; d: Dados; tec: Tecnica }) {
+function Placar({ cond, ref_, t, d, tec, abrir }: { cond: Condicao; ref_: Condicao | null; t: number; d: Dados; tec: Tecnica; abrir: Abrir }) {
   const [box, W] = useLargura<HTMLDivElement>()
   const cam = Math.max(0, Math.min(31, Math.floor(t)))
   const pP = cond.pParis[cam], pB = cond.pBer[cam]
@@ -309,7 +354,7 @@ function Placar({ cond, ref_, t, d, tec }: { cond: Condicao; ref_: Condicao | nu
   const palpite = cond.top1[cam]
   return (
     <div className="rounded-2xl p-4 grid gap-3 content-start" style={{ background: 'var(--bg)' }}>
-      <h3 className="text-[16px] font-bold m-0">Placar: o que o modelo diria agora</h3>
+      <div className="flex items-center gap-2"><h3 className="text-[16px] font-bold m-0">Placar: o que o modelo diria agora</h3><BotaoInfo rotulo="Como ler o placar" aoClicar={() => abrir('placar')} /></div>
       <div className="flex items-end gap-4 flex-wrap">
         <div>
           <div className="text-[12px] muted">palpite na camada {cam} (logit lens)</div>

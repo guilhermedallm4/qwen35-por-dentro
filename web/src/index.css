@@ -98,3 +98,22 @@ input[type="range"]:focus-visible { outline: 2px solid var(--accent); outline-of
 .calc { animation: piscar 1s ease-in-out infinite; }
 .evento { animation: surgir .35s ease-out both; }
 @media (prefers-reduced-motion: reduce) { .onda, .calc, .evento { animation: none; } .neur { transition: none; } }
+
+/* botão (i), partes clicáveis e pop-ups */
+.info { display: inline-grid; place-items: center; width: 26px; height: 26px; flex: none; border-radius: 50%; border: 1.5px solid var(--accent); background: var(--bg); color: var(--accent); font: italic 700 14px/1 Georgia, "Times New Roman", serif; cursor: pointer; transition: background .15s, color .15s; }
+.info:hover { background: var(--accent); color: var(--on-accent); }
+.info:focus-visible, .topico:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.clicavel { cursor: pointer; }
+svg g.clicavel:hover > rect, svg rect.clicavel:hover { filter: brightness(0.97); }
+dialog.modal { margin: auto; border: 0; padding: 0; border-radius: 20px; width: min(640px, calc(100vw - 24px)); max-height: min(86vh, 860px); background: var(--bg); color: var(--ink); box-shadow: 0 24px 64px rgb(20 19 42 / 0.28); overflow: hidden; }
+dialog.modal.largo { width: min(920px, calc(100vw - 24px)); }
+dialog.modal::backdrop { background: rgb(20 19 42 / 0.45); backdrop-filter: blur(3px); }
+.modal-corpo { padding: 22px 24px 26px; max-height: min(86vh, 860px); overflow-y: auto; }
+.topico { text-align: left; white-space: nowrap; min-height: 36px; padding: 6px 12px; border-radius: 10px; border: 0; background: transparent; cursor: pointer; font-size: 14px; font-weight: 600; color: var(--muted); }
+.topico:hover { background: var(--panel); color: var(--ink); }
+.topico[aria-current="true"] { background: var(--accent); color: var(--on-accent); }
+@media (prefers-reduced-motion: no-preference) {
+  dialog.modal[open] { animation: surgir .22s ease-out; }
+  dialog.modal[open]::backdrop { animation: aparecer .22s ease-out; }
+}
+@keyframes aparecer { from { opacity: 0 } to { opacity: 1 } }
