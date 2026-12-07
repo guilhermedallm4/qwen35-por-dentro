@@ -49,10 +49,10 @@ function useSim() {
 }
 
 const OPCOES: { v: Tecnica; titulo: string; texto: string; icone: string }[] = [
-  { v: 'normal', titulo: 'Passagem normal', texto: 'O modelo responde sozinho, sem interferência.', icone: 'M4 12h16M14 6l6 6-6 6' },
-  { v: 'steering', titulo: 'Activation steering', texto: 'Somamos um vetor “França” no prompt da Alemanha.', icone: 'M12 4v16M4 12h16' },
-  { v: 'knockout', titulo: 'Bloquear a atenção', texto: 'O último token fica proibido de ler “ França”.', icone: 'M6 6l12 12M18 6L6 18' },
-  { v: 'ablit', titulo: 'Abliteração', texto: 'Apagamos a direção “França” de todas as camadas.', icone: 'M5 12h14' },
+  { v: 'normal', titulo: 'Passagem normal', texto: 'O modelo responde sozinho.', icone: 'M4 12h16M14 6l6 6-6 6' },
+  { v: 'steering', titulo: 'Activation steering', texto: 'Soma um vetor “França” à Alemanha.', icone: 'M12 4v16M4 12h16' },
+  { v: 'knockout', titulo: 'Bloquear a atenção', texto: 'O último token não lê “ França”.', icone: 'M6 6l12 12M18 6L6 18' },
+  { v: 'ablit', titulo: 'Abliteração', texto: 'Apaga a direção “França” do modelo.', icone: 'M5 12h14' },
 ]
 
 export function Simulador({ d }: Pick<Props, 'd'>) {
@@ -103,10 +103,10 @@ export function Simulador({ d }: Pick<Props, 'd'>) {
 
   return (
     <div className="sim-grid panel p-3">
-      <aside className="flex flex-col gap-3 min-h-0 lg:overflow-y-auto p-1">
+      <aside className="lado flex flex-col gap-3 min-h-0 p-1">
         <div>
           <h2 className="text-[19px] font-bold m-0">O que você quer ver?</h2>
-          <p className="text-[12.5px] muted m-0 mt-0.5 leading-snug">Toque no <b>i</b> para entender a técnica, ou clique em qualquer parte da rede.</p>
+          <p className="so-alto text-[12.5px] muted m-0 mt-0.5 leading-snug">Toque no <b>i</b> para entender a técnica, ou clique em qualquer parte da rede.</p>
         </div>
         <div className="grid gap-2 grid-cols-2 lg:grid-cols-1" role="radiogroup" aria-label="Técnica">
           {OPCOES.map((o) => (
@@ -130,10 +130,14 @@ export function Simulador({ d }: Pick<Props, 'd'>) {
           {tec === 'steering' && (
             <>
               <Seg rotulo="Onde somar" valor={stPos} aoMudar={setStPos} opcoes={[{ v: 'sujeito', r: `no token “${d.meta.paisContraste}”` }, { v: 'ultimo', r: 'no último token' }]} />
-              <label className="flex items-center gap-3 w-full">
-                <span className="text-[13px] whitespace-nowrap">na camada <b className="num">{stCam}</b></span>
-                <input id="sim-camada-steer" type="range" min={0} max={31} value={stCam} onChange={(e) => setStCam(+e.target.value)} />
-              </label>
+              <div className="w-full grid gap-0.5 mt-1">
+                <label htmlFor="sim-camada-steer" className="flex items-baseline justify-between text-[13px]">
+                  <span>Camada onde o vetor é somado</span>
+                  <b className="num text-[16px]">{stCam}</b>
+                </label>
+                <input id="sim-camada-steer" type="range" min={0} max={31} value={stCam} onChange={(e) => setStCam(+e.target.value)} aria-valuetext={`camada ${stCam}`} />
+                <div className="flex justify-between text-[11px] muted num" aria-hidden><span>0</span><span>15</span><span>31</span></div>
+              </div>
             </>
           )}
           {tec === 'knockout' && <Seg rotulo="Onde bloquear" valor={ko} aoMudar={setKo} opcoes={[{ v: 'ko_full', r: 'só atenção cheia' }, { v: 'ko_linear', r: 'só DeltaNet' }, { v: 'ko_ambas', r: 'as duas' }, { v: 'ko_ambas_16', r: 'as duas, 16–27' }]} />}
@@ -198,7 +202,7 @@ function Status({ cond, cam, feito, tipos, rodando, d }: { cond: Condicao; cam: 
     else msg = `Camada ${cam}: refinando a resposta`
   } else msg = `Camada ${cam}: ${full ? 'atenção cheia' : 'DeltaNet'} + MLP calculando…`
   return (
-    <div className="flex items-start gap-2 text-[13px] leading-snug min-h-[2.6em]" aria-live="polite">
+    <div className="flex items-start gap-2 text-[13px] leading-snug h-[4em] overflow-hidden" aria-live="polite">
       <span className={`inline-block flex-none mt-1 w-2.5 h-2.5 rounded-full ${rodando ? 'calc' : ''}`} style={{ background: feito ? 'var(--ctl)' : 'var(--accent)' }} />
       <span key={msg} className="evento font-medium">{msg}</span>
     </div>
@@ -212,7 +216,7 @@ function Rede({ sim, cond, t, d, abrir }: { sim: DadosSim; cond: Condicao; t: nu
   const W = Math.max(W0, 600)
   const N = cond.neuronios[0].length
   const baixa = useJanelaBaixa()
-  const H = baixa ? 214 : 262, mL = 92, mR = 104, top = 60, bot = 26
+  const H = baixa ? 228 : 284, mL = 92, mR = 104, top = 60, bot = 26
   const X = (l: number) => mL + (l / 31) * (W - mL - mR)
   const Y = (k: number) => top + (k + 0.5) * ((H - top - bot) / N)
   const cam = Math.max(0, Math.min(31, Math.floor(t)))
@@ -237,7 +241,7 @@ function Rede({ sim, cond, t, d, abrir }: { sim: DadosSim; cond: Condicao; t: nu
       <BotaoInfo rotulo="Como ler esta rede" aoClicar={() => abrir('rede')} />
       <span className="text-[13px] muted">Clique em qualquer parte da rede para saber o que ela é.</span>
     </div>
-    <div ref={ref} className="scroll-x relative" onMouseLeave={() => setHov(null)}>
+    <div ref={ref} className="relative" style={{ overflowX: W0 < 600 ? 'auto' : 'hidden', overflowY: 'hidden' }} onMouseLeave={() => setHov(null)}>
       {W0 > 0 && (
         <svg width={W} height={H} role="img" aria-label={`Rede com 32 camadas; camada atual ${cam}. Clique nas partes para ver explicações.`} style={{ display: 'block' }}>
           <defs>
@@ -307,7 +311,7 @@ function Rede({ sim, cond, t, d, abrir }: { sim: DadosSim; cond: Condicao; t: nu
         </svg>
       )}
       {hov && W0 > 0 && (
-        <div className="tip" style={{ left: Math.min(X(hov[0]) + 12, W - 240), top: Y(hov[1]) + 8 }}>
+        <div className="tip" style={{ left: Math.min(X(hov[0]) + 12, W - 240), top: Y(hov[1]) < H / 2 ? Y(hov[1]) + 10 : Y(hov[1]) - 10, transform: Y(hov[1]) < H / 2 ? undefined : 'translateY(-100%)' }}>
           <b>Camada {hov[0]} · neurônio {sim.neuroniosIds[hov[0]][hov[1]]}</b> do MLP (de 12 288)<br />
           ativação relativa: {cond.neuronios[hov[0]][hov[1]].toFixed(2).replace('.', ',')}<br />
           <span className="opacity-75">coral = positiva, azul = negativa; tamanho = intensidade · clique para saber mais</span>
