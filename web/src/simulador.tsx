@@ -17,6 +17,31 @@ interface DadosSim { neuroniosIds: number[][]; condicoes: Condicao[]; tipos: str
 
 type Abrir = (t: Topico, n?: NeuronioSel) => void
 
+function useJanelaBaixa() {
+  const q = '(min-width: 1024px) and (max-height: 760px)'
+  const [b, setB] = useState(() => window.matchMedia(q).matches)
+  useEffect(() => {
+    const m = window.matchMedia(q)
+    const f = () => setB(m.matches)
+    m.addEventListener('change', f)
+    return () => m.removeEventListener('change', f)
+  }, [])
+  return b
+}
+
+function useTamanho<T extends HTMLElement>() {
+  const ref = useRef<T>(null)
+  const [tam, setTam] = useState({ w: 0, h: 0 })
+  useEffect(() => {
+    const el = ref.current
+    if (!el) return
+    const ro = new ResizeObserver(([e]) => setTam({ w: Math.round(e.contentRect.width), h: Math.round(e.contentRect.height) }))
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
+  return [ref, tam] as const
+}
+
 function useSim() {
   const [s, setS] = useState<DadosSim | null>(null)
   useEffect(() => { fetch('./data/simulador.json').then((r) => (r.ok ? r.json() : null)).then(setS).catch(() => setS(null)) }, [])
@@ -77,54 +102,62 @@ export function Simulador({ d }: Pick<Props, 'd'>) {
   const feito = t >= 32
 
   return (
-    <div className="mt-6 panel p-4 sm:p-6" style={{ background: 'var(--panel)' }}>
-      <h2 className="text-[22px] font-bold m-0">O que você quer ver?</h2>
-      <div className="grid gap-2 mt-3 grid-cols-2 lg:grid-cols-4" role="radiogroup" aria-label="Técnica">
-        {OPCOES.map((o) => (
-          <div key={o.v} className="relative">
-          <button type="button" role="radio" aria-checked={tec === o.v} onClick={() => setTec(o.v)}
-            className="w-full h-full text-left rounded-2xl p-3 sm:p-4 pr-11 cursor-pointer border-2 transition-colors"
-            style={{ background: tec === o.v ? 'var(--bg)' : 'transparent', borderColor: tec === o.v ? 'var(--accent)' : 'var(--rule)' }}>
-            <span className="flex items-center gap-2 font-bold text-[15px]">
-              <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden className="flex-none"><circle cx="12" cy="12" r="11" fill={tec === o.v ? 'var(--accent)' : 'var(--rule)'} /><path d={o.icone} stroke={tec === o.v ? 'var(--on-accent)' : 'var(--ink)'} strokeWidth="2.4" fill="none" strokeLinecap="round" transform="translate(3.6 3.6) scale(.7)" /></svg>
-              {o.titulo}
-            </span>
-            <span className="block text-[13px] muted mt-1 leading-snug">{o.texto}</span>
-          </button>
-          <BotaoInfo className="absolute top-2.5 right-2.5" rotulo={`O que é ${o.titulo}?`} aoClicar={() => setInfoTec(o.v)} />
+    <div className="sim-grid panel p-3">
+      <aside className="flex flex-col gap-3 min-h-0 lg:overflow-y-auto p-1">
+        <div>
+          <h2 className="text-[19px] font-bold m-0">O que você quer ver?</h2>
+          <p className="text-[12.5px] muted m-0 mt-0.5 leading-snug">Toque no <b>i</b> para entender a técnica, ou clique em qualquer parte da rede.</p>
+        </div>
+        <div className="grid gap-2 grid-cols-2 lg:grid-cols-1" role="radiogroup" aria-label="Técnica">
+          {OPCOES.map((o) => (
+            <div key={o.v} className="relative">
+              <button type="button" role="radio" aria-checked={tec === o.v} onClick={() => setTec(o.v)}
+                className="w-full h-full text-left rounded-xl px-3 py-2 pr-10 cursor-pointer border-2 transition-colors"
+                style={{ background: tec === o.v ? 'var(--bg)' : 'transparent', borderColor: tec === o.v ? 'var(--accent)' : 'var(--rule)' }}>
+                <span className="flex items-center gap-2 font-bold text-[14px]">
+                  <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden className="flex-none"><circle cx="12" cy="12" r="11" fill={tec === o.v ? 'var(--accent)' : 'var(--rule)'} /><path d={o.icone} stroke={tec === o.v ? 'var(--on-accent)' : 'var(--ink)'} strokeWidth="2.4" fill="none" strokeLinecap="round" transform="translate(3.6 3.6) scale(.7)" /></svg>
+                  {o.titulo}
+                </span>
+                <span className="desc-card block text-[12.5px] muted mt-0.5 leading-snug">{o.texto}</span>
+              </button>
+              <BotaoInfo className="absolute top-2 right-2" rotulo={`O que é ${o.titulo}?`} aoClicar={() => setInfoTec(o.v)} />
+            </div>
+          ))}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 compacto">
+          {tec === 'normal' && <Seg rotulo="Prompt" valor={prompt} aoMudar={setPrompt} opcoes={[{ v: 'fr', r: 'França' }, { v: 'de', r: d.meta.paisContraste }]} />}
+          {tec === 'steering' && (
+            <>
+              <Seg rotulo="Onde somar" valor={stPos} aoMudar={setStPos} opcoes={[{ v: 'sujeito', r: `no token “${d.meta.paisContraste}”` }, { v: 'ultimo', r: 'no último token' }]} />
+              <label className="flex items-center gap-3 w-full">
+                <span className="text-[13px] whitespace-nowrap">na camada <b className="num">{stCam}</b></span>
+                <input id="sim-camada-steer" type="range" min={0} max={31} value={stCam} onChange={(e) => setStCam(+e.target.value)} />
+              </label>
+            </>
+          )}
+          {tec === 'knockout' && <Seg rotulo="Onde bloquear" valor={ko} aoMudar={setKo} opcoes={[{ v: 'ko_full', r: 'só atenção cheia' }, { v: 'ko_linear', r: 'só DeltaNet' }, { v: 'ko_ambas', r: 'as duas' }, { v: 'ko_ambas_16', r: 'as duas, 16–27' }]} />}
+          {tec === 'ablit' && <span className="text-[12.5px] muted leading-snug">Direção “França” (camada {d.abl.camadaDirecao}) apagada na saída de todas as camadas.</span>}
+        </div>
+
+        <div className="grid gap-2 lg:mt-auto">
+          <div className="flex flex-wrap items-center gap-2">
+            <button type="button" className="btn primario flex-1 whitespace-nowrap text-[15px]" onClick={() => { if (feito) setT(0); setRodando(!rodando || feito) }}>
+              {rodando ? '❚❚ Pausar' : feito ? '↺ Rodar de novo' : '▶ Continuar'}
+            </button>
+            <button type="button" className="btn px-3 whitespace-nowrap text-[14px]" onClick={() => { setRodando(false); setT((x) => Math.min(32, Math.floor(x) + 1)) }} aria-label="Avançar uma camada">+1 camada</button>
           </div>
-        ))}
-      </div>
+          <div className="compacto"><Seg rotulo="Velocidade" valor={vel} aoMudar={setVel} opcoes={[{ v: 0.5, r: 'devagar' }, { v: 1, r: 'normal' }, { v: 2.5, r: 'rápido' }]} /></div>
+          <Status cond={cond} cam={camAtual} feito={feito} tipos={sim.tipos} rodando={rodando} d={d} />
+        </div>
+      </aside>
 
-      <div className="flex flex-wrap items-center gap-3 mt-4 min-h-[44px]">
-        {tec === 'normal' && <Seg rotulo="Prompt" valor={prompt} aoMudar={setPrompt} opcoes={[{ v: 'fr', r: 'A capital da França é…' }, { v: 'de', r: `A capital da ${d.meta.paisContraste} é…` }]} />}
-        {tec === 'steering' && (
-          <>
-            <Seg rotulo="Onde somar" valor={stPos} aoMudar={setStPos} opcoes={[{ v: 'sujeito', r: 'no token “ Alemanha”' }, { v: 'ultimo', r: 'no último token' }]} />
-            <label className="flex items-center gap-3 flex-1 min-w-[220px]">
-              <span className="text-[14px] whitespace-nowrap">na camada <b className="num">{stCam}</b></span>
-              <input id="sim-camada-steer" type="range" min={0} max={31} value={stCam} onChange={(e) => setStCam(+e.target.value)} />
-            </label>
-          </>
-        )}
-        {tec === 'knockout' && <Seg rotulo="Onde bloquear" valor={ko} aoMudar={setKo} opcoes={[{ v: 'ko_full', r: 'só atenção cheia' }, { v: 'ko_linear', r: 'só DeltaNet' }, { v: 'ko_ambas', r: 'as duas' }, { v: 'ko_ambas_16', r: 'as duas, camadas 16–27' }]} />}
-        {tec === 'ablit' && <span className="text-[14px] muted">A direção removida é a média de “França” menos a dos outros 27 países (camada {d.abl.camadaDirecao}), apagada na saída de todas as camadas.</span>}
-      </div>
-
-      <div className="flex flex-wrap items-center gap-2 mt-4">
-        <button type="button" className="btn primario" onClick={() => { if (feito) setT(0); setRodando(!rodando || feito) }}>
-          {rodando ? '❚❚ Pausar' : feito ? '↺ Rodar de novo' : '▶ Continuar'}
-        </button>
-        <button type="button" className="btn px-3" onClick={() => { setRodando(false); setT((x) => Math.min(32, Math.floor(x) + 1)) }} aria-label="Avançar uma camada">camada +1</button>
-        <Seg rotulo="Velocidade" valor={vel} aoMudar={setVel} opcoes={[{ v: 0.5, r: 'devagar' }, { v: 1, r: 'normal' }, { v: 2.5, r: 'rápido' }]} />
-        <Status cond={cond} cam={camAtual} feito={feito} tipos={sim.tipos} rodando={rodando} d={d} />
-      </div>
-
-      <Rede sim={sim} cond={cond} t={t} d={d} abrir={abrir} />
-
-      <div className="grid gap-4 mt-4 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
-        <Bussola cond={cond} t={t} todas={sim.condicoes} d={d} abrir={abrir} />
-        <Placar cond={cond} ref_={ref ?? null} t={t} d={d} tec={tec} abrir={abrir} />
+      <div className="flex flex-col gap-3 min-h-0 min-w-0">
+        <Rede sim={sim} cond={cond} t={t} d={d} abrir={abrir} />
+        <div className="grid gap-3 flex-1 min-h-0 md:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
+          <Bussola cond={cond} t={t} todas={sim.condicoes} d={d} abrir={abrir} />
+          <Placar cond={cond} ref_={ref ?? null} t={t} d={d} tec={tec} abrir={abrir} />
+        </div>
       </div>
 
       <Modal aberto={infoTec !== null} subtitulo="Técnica" titulo={infoTec ? NOMES_TECNICA[infoTec] : ''} aoFechar={() => setInfoTec(null)}>
@@ -165,8 +198,8 @@ function Status({ cond, cam, feito, tipos, rodando, d }: { cond: Condicao; cam: 
     else msg = `Camada ${cam}: refinando a resposta`
   } else msg = `Camada ${cam}: ${full ? 'atenção cheia' : 'DeltaNet'} + MLP calculando…`
   return (
-    <div className="flex items-center gap-2 text-[14px] flex-1 min-w-[240px]" aria-live="polite">
-      <span className={`inline-block w-2.5 h-2.5 rounded-full ${rodando ? 'calc' : ''}`} style={{ background: feito ? 'var(--ctl)' : 'var(--accent)' }} />
+    <div className="flex items-start gap-2 text-[13px] leading-snug min-h-[2.6em]" aria-live="polite">
+      <span className={`inline-block flex-none mt-1 w-2.5 h-2.5 rounded-full ${rodando ? 'calc' : ''}`} style={{ background: feito ? 'var(--ctl)' : 'var(--accent)' }} />
       <span key={msg} className="evento font-medium">{msg}</span>
     </div>
   )
@@ -176,9 +209,10 @@ function Status({ cond, cam, feito, tipos, rodando, d }: { cond: Condicao; cam: 
 function Rede({ sim, cond, t, d, abrir }: { sim: DadosSim; cond: Condicao; t: number; d: Dados; abrir: Abrir }) {
   const [ref, W0] = useLargura<HTMLDivElement>()
   const [hov, setHov] = useState<[number, number] | null>(null)
-  const W = Math.max(W0, 720)
+  const W = Math.max(W0, 600)
   const N = cond.neuronios[0].length
-  const H = 320, mL = 92, mR = 104, top = 66, bot = 30
+  const baixa = useJanelaBaixa()
+  const H = baixa ? 214 : 262, mL = 92, mR = 104, top = 60, bot = 26
   const X = (l: number) => mL + (l / 31) * (W - mL - mR)
   const Y = (k: number) => top + (k + 0.5) * ((H - top - bot) / N)
   const cam = Math.max(0, Math.min(31, Math.floor(t)))
@@ -197,8 +231,8 @@ function Rede({ sim, cond, t, d, abrir }: { sim: DadosSim; cond: Condicao; t: nu
   const cor = (v: number) => (v >= 0 ? `color-mix(in oklab, var(--fr) ${Math.round(18 + Math.min(1, v) * 82)}%, var(--bg))` : `color-mix(in oklab, var(--de) ${Math.round(18 + Math.min(1, -v) * 82)}%, var(--bg))`)
   const palpite = cond.top1[cam]
   return (
-    <div className="mt-4 rounded-2xl" style={{ background: 'var(--bg)' }}>
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 pt-3">
+    <div className="rounded-2xl flex-none" style={{ background: 'var(--bg)' }}>
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 pt-2.5">
       <h3 className="text-[16px] font-bold m-0">A rede por dentro</h3>
       <BotaoInfo rotulo="Como ler esta rede" aoClicar={() => abrir('rede')} />
       <span className="text-[13px] muted">Clique em qualquer parte da rede para saber o que ela é.</span>
@@ -280,8 +314,8 @@ function Rede({ sim, cond, t, d, abrir }: { sim: DadosSim; cond: Condicao; t: nu
         </div>
       )}
     </div>
-      <div className="flex flex-wrap gap-x-5 gap-y-1 px-4 pb-3 text-[12px] muted">
-        <span>Cada bolinha é um neurônio real do MLP no último token (12 de 12 288 por camada, os mais ativos nos prompts originais).</span>
+      <div className="flex flex-wrap gap-x-5 gap-y-1 px-4 pb-2.5 text-[12px] muted">
+        <span>Cada bolinha é um neurônio real do MLP no último token (12 de 12 288 por camada).</span>
         <span className="inline-flex items-center gap-1"><svg width="16" height="10"><ellipse cx="8" cy="5" rx="6" ry="3.6" fill="none" stroke="var(--muted)" strokeWidth="1.4" /><circle cx="8" cy="5" r="1.6" fill="var(--muted)" /></svg>camada de atenção cheia</span>
       </div>
     </div>
@@ -290,8 +324,7 @@ function Rede({ sim, cond, t, d, abrir }: { sim: DadosSim; cond: Condicao; t: nu
 
 // Bússola: para onde o vetor aponta, entre a direção de saída de " Paris" e a de " Ber"
 function Bussola({ cond, t, todas, d, abrir }: { cond: Condicao; t: number; todas: Condicao[]; d: Dados; abrir: Abrir }) {
-  const [box, W] = useLargura<HTMLDivElement>()
-  const H = 330
+  const [box, { w: W, h: H }] = useTamanho<HTMLDivElement>()
   const base = ['fr', 'de'].map((i) => todas.find((c) => c.id === i)!)
   const vals = [...base, cond].flatMap((c) => [...c.cParis, ...c.cBer])
   const lo = Math.min(...vals, 0) - 0.01, hi = Math.max(...vals) + 0.01
@@ -307,12 +340,11 @@ function Bussola({ cond, t, todas, d, abrir }: { cond: Condicao; t: number; toda
   const [px, py] = ponto(cond, Math.max(0, n - 0.0001))
   const lado = px >= py
   return (
-    <div className="rounded-2xl p-4" style={{ background: 'var(--bg)' }}>
-      <div className="flex items-center gap-2"><h3 className="text-[16px] font-bold m-0">Para onde o vetor está apontando</h3><BotaoInfo rotulo="Como ler a bússola" aoClicar={() => abrir('bussola')} /></div>
-      <p className="text-[13px] muted mt-1 mb-2">Cada ponto é o vetor do último token numa camada, medido contra a direção que a saída usa para escrever “ Paris” (→) e “{d.meta.alvos.contraste}” (↑).</p>
-      <div ref={box} style={{ height: H }} className="relative">
-        {W > 0 && (
-          <svg width={W} height={H} role="img" aria-label={`Bússola: na camada ${Math.floor(n)} o vetor aponta mais para ${lado ? 'Paris' : d.meta.capitalContraste}`} style={{ display: 'block' }}>
+    <div className="rounded-2xl p-3 px-4 flex flex-col min-h-0" style={{ background: 'var(--bg)' }}>
+      <div className="flex items-center gap-2"><h3 className="text-[15px] font-bold m-0">Para onde o vetor está apontando</h3><BotaoInfo rotulo="Como ler a bússola" aoClicar={() => abrir('bussola')} /></div>
+      <div ref={box} className="relative flex-1 min-h-[220px] lg:min-h-[120px] my-1.5">
+        {W > 0 && H > 0 && (
+          <svg width={W} height={H} className="absolute inset-0" role="img" aria-label={`Bússola: na camada ${Math.floor(n)} o vetor aponta mais para ${lado ? 'Paris' : d.meta.capitalContraste}`} style={{ display: 'block' }}>
             <path d={`M${sx(lo)},${sy(lo)}L${sx(hi)},${sy(lo)}L${sx(hi)},${sy(hi)}Z`} fill="var(--fr)" opacity="0.07" />
             <path d={`M${sx(lo)},${sy(lo)}L${sx(lo)},${sy(hi)}L${sx(hi)},${sy(hi)}Z`} fill="var(--de)" opacity="0.07" />
             <line x1={sx(lo)} y1={sy(lo)} x2={sx(hi)} y2={sy(hi)} stroke="var(--rule)" strokeDasharray="4 4" />
@@ -344,21 +376,21 @@ function Bussola({ cond, t, todas, d, abrir }: { cond: Condicao; t: number; toda
 }
 
 function Placar({ cond, ref_, t, d, tec, abrir }: { cond: Condicao; ref_: Condicao | null; t: number; d: Dados; tec: Tecnica; abrir: Abrir }) {
-  const [box, W] = useLargura<HTMLDivElement>()
+  const [box, { w: W, h: H }] = useTamanho<HTMLDivElement>()
   const cam = Math.max(0, Math.min(31, Math.floor(t)))
   const pP = cond.pParis[cam], pB = cond.pBer[cam]
-  const H = 150, mL = 36, mR = 12
+  const mL = 36, mR = 12
   const X = (l: number) => mL + (l / 31) * (W - mL - mR)
   const Y = (p: number) => 10 + (1 - p) * (H - 34)
   const linha = (vals: number[], ate: number) => vals.slice(0, ate + 1).map((v, i) => `${i ? 'L' : 'M'}${X(i)},${Y(v)}`).join('')
   const palpite = cond.top1[cam]
   return (
-    <div className="rounded-2xl p-4 grid gap-3 content-start" style={{ background: 'var(--bg)' }}>
-      <div className="flex items-center gap-2"><h3 className="text-[16px] font-bold m-0">Placar: o que o modelo diria agora</h3><BotaoInfo rotulo="Como ler o placar" aoClicar={() => abrir('placar')} /></div>
+    <div className="rounded-2xl p-3 px-4 flex flex-col gap-2 min-h-0" style={{ background: 'var(--bg)' }}>
+      <div className="flex items-center gap-2"><h3 className="text-[15px] font-bold m-0">Placar: o que o modelo diria agora</h3><BotaoInfo rotulo="Como ler o placar" aoClicar={() => abrir('placar')} /></div>
       <div className="flex items-end gap-4 flex-wrap">
         <div>
           <div className="text-[12px] muted">palpite na camada {cam} (logit lens)</div>
-          <div key={palpite} className="evento display text-[34px]">{fmtTok(palpite)}</div>
+          <div key={palpite} className="evento display text-[28px]">{fmtTok(palpite)}</div>
           {TRADUCAO[palpite] && <div className="text-[12px] muted">{TRADUCAO[palpite]}</div>}
         </div>
       </div>
@@ -371,9 +403,9 @@ function Placar({ cond, ref_, t, d, tec, abrir }: { cond: Condicao; ref_: Condic
           <span className="text-[13px] num text-right">{pct(b.v, 0)}</span>
         </div>
       ))}
-      <div ref={box} style={{ height: H }}>
-        {W > 0 && (
-          <svg width={W} height={H} role="img" aria-label="Probabilidade de Paris ao longo das camadas" style={{ display: 'block' }}>
+      <div ref={box} className="relative flex-1 min-h-[130px] lg:min-h-[80px]">
+        {W > 0 && H > 0 && (
+          <svg width={W} height={H} className="absolute inset-0" role="img" aria-label="Probabilidade de Paris ao longo das camadas" style={{ display: 'block' }}>
             {[0, 0.5, 1].map((v) => <g key={v}><line x1={mL} x2={W - mR} y1={Y(v)} y2={Y(v)} stroke="var(--grid)" /><text x={mL - 6} y={Y(v) + 4} fontSize="11" textAnchor="end" fill="var(--muted)">{pct(v, 0)}</text></g>)}
             {ref_ && <path d={linha(ref_.pParis, 31)} fill="none" stroke="var(--fr)" strokeWidth="1.5" strokeDasharray="3 4" opacity="0.6" />}
             <path d={linha(cond.pParis, cam)} fill="none" stroke="var(--fr)" strokeWidth="2.5" strokeLinejoin="round" />
@@ -383,7 +415,7 @@ function Placar({ cond, ref_, t, d, tec, abrir }: { cond: Condicao; ref_: Condic
           </svg>
         )}
       </div>
-      <p className="text-[12px] muted m-0">
+      <p className="so-alto text-[12px] muted m-0">
         {tec === 'normal' ? 'Linhas: p(Paris) e p(Berlim) pela leitura do logit lens em cada camada.'
           : `Tracejado: p(Paris) no prompt ${tec === 'steering' ? `da ${d.meta.paisContraste}` : 'da França'} sem intervenção, para comparar.`}
         {t >= 32 && <> Resposta final: <b>{pct(cond.final.pP)}</b> Paris, <b>{pct(cond.final.pB)}</b> {d.meta.capitalContraste}.</>}
