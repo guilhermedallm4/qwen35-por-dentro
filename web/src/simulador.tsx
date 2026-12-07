@@ -53,9 +53,9 @@ export function Simulador({ d }: Pick<Props, 'd'>) {
     if (reduzido) { setT(32); setRodando(false); return }
     let ult = performance.now()
     const passo = (agora: number) => {
-      const dt = (agora - ult) / 1000; ult = agora
+      const dt = Math.max(0, Math.min(0.25, (agora - ult) / 1000)); ult = agora   // rAF pode chegar com timestamp anterior a performance.now()
       setT((x) => {
-        const n = Math.min(32, x + dt * 2.6 * vel)
+        const n = Math.max(0, Math.min(32, x + dt * 2.6 * vel))
         if (n >= 32) setRodando(false)
         return n
       })
@@ -68,7 +68,7 @@ export function Simulador({ d }: Pick<Props, 'd'>) {
   if (!sim || !cond) return (
     <div className="panel p-6 mt-6"><p className="m-0 muted">Carregando o simulador…</p></div>
   )
-  const camAtual = Math.min(31, Math.floor(t))
+  const camAtual = Math.max(0, Math.min(31, Math.floor(t)))
   const feito = t >= 32
 
   return (
@@ -155,7 +155,7 @@ function Rede({ sim, cond, t, d }: { sim: DadosSim; cond: Condicao; t: number; d
   const H = 300, mL = 92, mR = 104, top = 46, bot = 30
   const X = (l: number) => mL + (l / 31) * (W - mL - mR)
   const Y = (k: number) => top + (k + 0.5) * ((H - top - bot) / N)
-  const cam = Math.min(31, Math.floor(t))
+  const cam = Math.max(0, Math.min(31, Math.floor(t)))
   const frac = t - Math.floor(t)
   const ev = cond.evento
   const xs = Math.min(X(31), X(cam) + (t >= 32 ? 0 : frac * (X(1) - X(0))))
@@ -253,9 +253,9 @@ function Bussola({ cond, t, todas, d }: { cond: Condicao; t: number; todas: Cond
   const ox = 10, oy = 10, SW = W - 20, SH = H - 20
   const sx = (v: number) => ox + ((v - lo) / (hi - lo)) * SW
   const sy = (v: number) => oy + SH - ((v - lo) / (hi - lo)) * SH
-  const n = Math.min(32, t)
+  const n = Math.max(0, Math.min(32, t))
   const ponto = (c: Condicao, tt: number) => {
-    const i = Math.min(31, Math.floor(tt)), j = Math.min(31, i + 1), f = tt - Math.floor(tt)
+    const i = Math.max(0, Math.min(31, Math.floor(tt))), j = Math.min(31, i + 1), f = tt - Math.floor(tt)
     return [c.cParis[i] + (c.cParis[j] - c.cParis[i]) * f, c.cBer[i] + (c.cBer[j] - c.cBer[i]) * f]
   }
   const rastro = (c: Condicao, ate: number) => c.cParis.slice(0, Math.floor(ate) + 1).map((p, i) => `${i ? 'L' : 'M'}${sx(p)},${sy(c.cBer[i])}`).join('')
@@ -300,7 +300,7 @@ function Bussola({ cond, t, todas, d }: { cond: Condicao; t: number; todas: Cond
 
 function Placar({ cond, ref_, t, d, tec }: { cond: Condicao; ref_: Condicao | null; t: number; d: Dados; tec: Tecnica }) {
   const [box, W] = useLargura<HTMLDivElement>()
-  const cam = Math.min(31, Math.floor(t))
+  const cam = Math.max(0, Math.min(31, Math.floor(t)))
   const pP = cond.pParis[cam], pB = cond.pBer[cam]
   const H = 150, mL = 36, mR = 12
   const X = (l: number) => mL + (l / 31) * (W - mL - mR)

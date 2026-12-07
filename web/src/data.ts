@@ -134,8 +134,8 @@ export const TRADUCAO: Record<string, string> = {
   '首都': '“capital” (chinês/japonês)', '首府': '“capital” (chinês)', '城市': '“cidade” (chinês)', '国家': '“país” (chinês)',
 }
 
-export const fmtTok = (t: string) => {
-  const s = t.replace(/\n/g, '↵').replace(/\t/g, '⇥')
+export const fmtTok = (t: string | undefined) => {
+  const s = (t ?? '').replace(/\n/g, '↵').replace(/\t/g, '⇥')
   return s.startsWith(' ') ? '␣' + s.slice(1) : s
 }
 export const pct = (v: number, casas = 1) => `${(v * 100).toFixed(casas).replace('.', ',')}%`
